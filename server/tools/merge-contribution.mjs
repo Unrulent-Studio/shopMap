@@ -3,7 +3,7 @@
 // text cannot become a command), validates it and updates the store's file.
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { mergeContribution, parseContribution } from '../public/core/community.js';
+import { mergeContribution, parseContribution } from '../../custom_components/shopmap/app/core/community.js';
 
 const { ISSUE_BODY = '', ISSUE_USER_ID = '', RELAY_USER_ID = '', DATA_DIR = 'community/stores', GITHUB_OUTPUT } = process.env;
 const output = (key, value) => (GITHUB_OUTPUT ? appendFileSync(GITHUB_OUTPUT, `${key}=${value}\n`) : console.log(`${key}=${value}`));

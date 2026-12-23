@@ -1,0 +1,20 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "shopMap",
+        "description": "Choose the to-do list that holds your shopping list. shopMap then appears in the sidebar.",
+        "data": { "todo_entity": "Shopping list" }
+      }
+    },
+    "abort": { "single_instance_allowed": "shopMap is already set up." }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "shopMap",
+        "data": { "todo_entity": "Shopping list" }
+      }
+    }
+  }
+}

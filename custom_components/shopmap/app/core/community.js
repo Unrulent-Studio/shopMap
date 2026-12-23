@@ -5,7 +5,12 @@ import { applyPatch, isConfirmed, newLayout, parseSlot } from './layout.js';
 import { classify, normalize, sectionById } from './sections.js';
 
 export const REPO = 'Unrulent-Studio/shopMap';
-export const DATA_URL = `https://raw.githubusercontent.com/${REPO}/main/community/stores/`;
+// jsDelivr is a free CDN made for files on GitHub; GitHub's own raw host is the fallback
+// because it limits how often one address may ask.
+export const DATA_URLS = [
+  `https://cdn.jsdelivr.net/gh/${REPO}@main/community/stores/`,
+  `https://raw.githubusercontent.com/${REPO}/main/community/stores/`,
+];
 export const TITLE = 'Store map: ';
 // One-tap sharing without a GitHub account goes through a small relay (see relay/).
 // Empty means: not set up, share with a GitHub account instead.

@@ -1,0 +1,22 @@
+name: Home Assistant checks
+on:
+  push:
+    paths: [custom_components/**, hacs.json]
+  pull_request:
+    paths: [custom_components/**, hacs.json]
+permissions:
+  contents: read
+jobs:
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master
+  hacs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: hacs/action@main
+        with:
+          category: integration
+          # The logo lives in Home Assistant's brands repository and is added separately.
+          ignore: brands

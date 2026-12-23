@@ -4,7 +4,7 @@
 // it. So there is one community dataset, whichever way a map arrives.
 //
 // Secrets: GITHUB_TOKEN - fine-grained token with "Issues: read and write" on the repository only.
-import { REPO, TITLE, parseContribution } from '../shopmap/public/core/community.js';
+import { REPO, TITLE, parseContribution } from '../custom_components/shopmap/app/core/community.js';
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' };
 const reply = (status, data) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', ...CORS } });

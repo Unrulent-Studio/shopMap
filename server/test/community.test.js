@@ -5,9 +5,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applyPatch, locate, newLayout } from '../public/core/layout.js';
-import { contribution, fromCommunity, mergeContribution, parseContribution, shareUrl } from '../public/core/community.js';
-import { planRoute } from '../public/core/route.js';
+import { applyPatch, locate, newLayout } from '../../custom_components/shopmap/app/core/layout.js';
+import { contribution, fromCommunity, mergeContribution, parseContribution, shareUrl } from '../../custom_components/shopmap/app/core/community.js';
+import { planRoute } from '../../custom_components/shopmap/app/core/route.js';
 
 const mine = () => applyPatch(newLayout('node-42', 'Markt <b>Süd</b>', { lat: 50.123456789, lon: 8.5 }), {
   aisles: 5, sections: { dairy: 'w2', bread: 'a1-b' },
@@ -82,10 +82,10 @@ test('the merge tool writes a store file and never fails the workflow', () => {
 });
 
 test('chains set the size and known traits of an unmapped store', async () => {
-  const { chainOf } = await import('../public/core/chains.js');
+  const { chainOf } = await import('../../custom_components/shopmap/app/core/chains.js');
   const label = (n) => chainOf(n)?.label ?? null;
   assert.deepEqual(['ALDI SÜD', 'Lidl', 'REWE Center', 'REWE Müller oHG', 'E center Schmidt', 'EDEKA Meier', 'nah & gut', 'Kaufland', 'Albert Heijn XL', 'AH to go', 'Hofladen Bauer', 'Ahorn Markt', 'Netto Marken-Discount'].map(label),
-    ['ALDI', 'Lidl', 'REWE Center', 'REWE', 'E center', 'EDEKA', 'EDEKA', 'Kaufland', 'Albert Heijn XL', 'Albert Heijn', null, null, 'Netto']);
+    ['ALDI', 'Lidl', 'REWE Center', 'REWE', 'E center', 'EDEKA', 'EDEKA', 'Kaufland', 'Albert Heijn XL', 'Albert Heijn to go', null, null, 'Netto']);
   assert.equal(newLayout('node-1', 'Lidl').aisles, 4);
   assert.equal(newLayout('node-1', 'Kaufland').aisles, 12);
   assert.equal(newLayout('node-1', 'Dorfladen').aisles, 6);
@@ -126,4 +126,24 @@ test('the relay checks a map and files it for the same merge step', async () => 
     assert.match(voters[0], /^d[0-9a-f]{12}$/);
     assert.match(voters[1], /^[0-9a-f]{12}$/);
   } finally { rmSync(dir, { recursive: true }); }
+});
+
+test('new countries and drugstores are recognised', async () => {
+  const { chainOf } = await import('../../custom_components/shopmap/app/core/chains.js');
+  const label = (n) => chainOf(n)?.label ?? null;
+  assert.deepEqual(['dm drogerie markt', 'Rossmann', 'Müller', 'REWE Müller oHG', 'BILLA PLUS', 'BILLA', 'INTERSPAR', 'EUROSPAR', 'SPAR', 'HOFER', 'MPREIS', 'Nah&Frisch', 'Dirk van den Broek', 'Hoogvliet', 'PLUS Jansen', 'Kruidvat', 'Etos', 'BIPA', 'Jumbo Foodmarkt'].map(label),
+    ['dm', 'Rossmann', 'Müller', 'REWE', 'BILLA PLUS', 'BILLA', 'INTERSPAR', 'EUROSPAR', 'SPAR', 'HOFER', 'MPREIS', 'Nah&Frisch', 'Dirk', 'Hoogvliet', 'PLUS', 'Kruidvat', 'Etos', 'BIPA', 'Jumbo']);
+  // In a drugstore, toiletries are in the aisles, not tucked at the back.
+  assert.equal(locate(newLayout('node-1', 'dm', { entrance: 'left' }), { name: 'Shampoo', section: 'hygiene' }).slot, 'a2-m');
+});
+
+test('the Home Assistant integration knows the same sections and files as the app', async () => {
+  const { SECTIONS } = await import('../../custom_components/shopmap/app/core/sections.js');
+  const root = fileURLToPath(new URL('../../custom_components/shopmap/', import.meta.url));
+  const py = readFileSync(join(root, 'const.py'), 'utf8');
+  const ids = py.slice(py.indexOf('SECTION_IDS')).match(/"([a-z]+)"/g).map((s) => s.slice(1, -1));
+  assert.deepEqual(ids.sort(), SECTIONS.map((s) => s.id).sort());
+  // Every file the service worker caches must exist, or the app cannot install.
+  const sw = readFileSync(join(root, 'app/sw.js'), 'utf8');
+  for (const [, file] of sw.slice(sw.indexOf('SHELL'), sw.indexOf('];')).matchAll(/'([^']+)'/g)) readFileSync(join(root, 'app', file));
 });

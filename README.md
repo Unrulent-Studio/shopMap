@@ -15,28 +15,36 @@ of the store, with chilled and frozen items picked up last.
 
 ## Install
 
-### Home Assistant add-on
+### Home Assistant (HACS)
 
-1. In Home Assistant open **Settings → Add-ons → Add-on Store**.
-2. Menu (⋮) → **Repositories** → add `https://github.com/Unrulent-Studio/shopMap`.
-3. Install **shopMap**, start it, and open it from the sidebar.
+Works on every kind of Home Assistant installation.
 
-Add-ons need Home Assistant OS or Supervised. HACS cannot install add-ons, so
-this repository is added to the add-on store directly.
+1. In HACS open the menu (⋮) → **Custom repositories**, add
+   `https://github.com/Unrulent-Studio/shopMap` with type **Integration**.
+2. Install **shopMap** and restart Home Assistant.
+3. **Settings → Devices & services → Add integration → shopMap**, and pick the
+   to-do list that holds your shopping list.
+
+shopMap then appears in the sidebar. It uses your Home Assistant sign-in, reads
+the open items of that list and ticks them off as you shop. Any list Home
+Assistant knows works (Bring!, Todoist, Google Tasks, local lists). Store maps
+you correct are shared by everyone in your home.
 
 ### In the browser, without a server
 
-The `shopmap/public` folder is the complete app and runs on any static host
-over HTTPS. This repository can publish it with GitHub Pages: enable Pages with
-source "GitHub Actions" and set the repository variable `DEPLOY_PAGES` to `true`.
-Lists are typed, pasted or sent by link (`?items=milk%0Abread`).
+The folder `custom_components/shopmap/app` is the complete app and runs on any
+static host over HTTPS. This repository can publish it with GitHub Pages: enable
+Pages with source "GitHub Actions" and set the repository variable
+`DEPLOY_PAGES` to `true`. Lists are typed, pasted or sent by link
+(`?items=milk%0Abread`).
 
 ### Your own server
 
+For use without Home Assistant's sidebar, or with lists sent from other tools.
 Needs Node 22 or newer and has no dependencies.
 
 ```bash
-cd shopmap
+cd server
 ```
 
 ```bash
@@ -61,7 +69,9 @@ No supermarket chain we found publishes shelf positions, so the map is built by 
 
 1. **Other shoppers.** If someone has shared the store, you start with their map.
 2. **The chain's typical store** fills the gaps: a Lidl starts smaller and
-   differently than a Kaufland. This is clearly marked as "best guess".
+   differently than a Kaufland or a dm. Chains in Germany, Austria and the
+   Netherlands are recognised, including drugstores. This is clearly marked as
+   "best guess".
 3. **You.** Ticking an item where the app sent you confirms the spot. "Not here"
    and one tap on the map corrects it. On the Store tab you set the number of
    aisles and the entrance side.
@@ -85,7 +95,7 @@ longer lists use a local search. The route is recalculated after every tick.
 ## Develop
 
 ```bash
-cd shopmap
+cd server
 ```
 
 ```bash

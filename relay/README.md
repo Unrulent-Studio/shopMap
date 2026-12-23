@@ -26,7 +26,7 @@ each shared map and files it as an issue in this repository, where the
 
 4. In the repository settings, add the Actions variable `RELAY_USER_ID` with the
    numeric id of the relay's GitHub account (shown at `https://api.github.com/users/<name>`).
-5. Put the Worker's address into `RELAY_URL` in `shopmap/public/core/community.js`.
+5. Put the Worker's address into `RELAY_URL` in `custom_components/shopmap/app/core/community.js`.
 6. In the Cloudflare dashboard, add a rate limiting rule for the Worker
    (for example 10 requests per minute per IP address).
 

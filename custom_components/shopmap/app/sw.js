@@ -1,7 +1,7 @@
 // Supermarkets have terrible reception: serve the app from cache at once and
 // refresh the cache behind the scenes. The API and map services are never cached.
-const CACHE = 'shopmap-3';
-const SHELL = ['./', 'app.js', 'map.js', 'state.js', 'style.css', 'icon.svg', 'manifest.webmanifest',
+const CACHE = 'shopmap-4';
+const SHELL = ['index.html', 'app.js', 'map.js', 'state.js', 'style.css', 'icon.svg', 'manifest.webmanifest',
   'core/sections.js', 'core/parse.js', 'core/layout.js', 'core/route.js', 'core/places.js', 'core/community.js', 'core/chains.js'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
@@ -11,7 +11,7 @@ self.addEventListener('activate', (e) => e.waitUntil(
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin || url.pathname.includes('/api/')) return;
-  const key = e.request.mode === 'navigate' ? './' : e.request;
+  const key = e.request.mode === 'navigate' ? 'index.html' : e.request;
   e.respondWith(caches.open(CACHE).then(async (cache) => {
     const cached = await cache.match(key);
     const fresh = fetch(e.request).then((res) => { if (res.ok) cache.put(key, res.clone()); return res; });

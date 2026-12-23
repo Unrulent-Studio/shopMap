@@ -139,12 +139,12 @@ function findSheet(then) {
   const known = Object.values(state.stores).sort((a, b) => (b.id === state.storeId) - (a.id === state.storeId));
 
   async function search(getPosition, radius) {
-    results.replaceChildren(h('p', {}, 'Looking for supermarkets…'));
+    results.replaceChildren(h('p', {}, 'Looking for stores…'));
     try {
       const pos = await getPosition();
       if (!pos) throw new Error('That address was not found. Try adding the city.');
       const found = await nearbyStores(pos, radius);
-      if (!found.length) throw new Error('No supermarket found nearby. You can add it by name below.');
+      if (!found.length) throw new Error('No store found nearby. You can add it by name below.');
       results.replaceChildren(...found.map((p) => row(p, [p.address, p.metres < 1000 ? `${p.metres} m` : `${(p.metres / 1000).toFixed(1)} km`].filter(Boolean).join(' · '))));
     } catch (e) {
       results.replaceChildren(h('p', { class: 'error' }, e instanceof TypeError ? 'The map service could not be reached. Pick a known store or add one by name.' : e.message));
@@ -158,7 +158,7 @@ function findSheet(then) {
   const address = h('input', { placeholder: 'Address, or a Google Maps link', 'aria-label': 'Address or Google Maps link' });
   const name = h('input', { placeholder: 'Store name', 'aria-label': 'Store name' });
 
-  openSheet('Which supermarket?',
+  openSheet('Which store?',
     known.length > 0 && h('div', { class: 'results' }, known.map((s) => row(s, s.id === state.storeId ? 'Last used' : 'Known store'))),
     h('button', { class: 'secondary', onclick: () => search(locateMe, 1000) }, 'Use my location'),
     h('form', { class: 'add', onsubmit: (e) => { e.preventDefault(); if (address.value.trim()) search(() => geocode(address.value), 1500); } }, address, h('button', {}, 'Search')),

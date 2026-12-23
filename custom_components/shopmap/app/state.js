@@ -2,7 +2,7 @@
 // Changes meant for the server wait in `pending` until it can be reached.
 import { applyPatch, mergePatches, newLayout } from './core/layout.js';
 import { classify, normalize, sectionById } from './core/sections.js';
-import { DATA_URL, RELAY_URL, contribution, fromCommunity, isShareable } from './core/community.js';
+import { DATA_URLS, RELAY_URL, contribution, fromCommunity, isShareable } from './core/community.js';
 
 const KEY = 'shopmap';
 const defaults = {
@@ -26,7 +26,19 @@ function read() {
 }
 export const state = read();
 export const save = () => localStorage.setItem(KEY, JSON.stringify(state));
-export const online = { server: false, homeAssistant: false, needsToken: false };
+export const online = { server: false, homeAssistant: false, inbox: false, needsToken: false };
+
+// Opened from Home Assistant's sidebar, the app uses that signed-in session instead of a token.
+function homeAssistant() {
+  try { return window.parent !== window ? window.parent.document.querySelector('home-assistant')?.hass?.auth ?? null : null; } catch { return null; }
+}
+const API = homeAssistant() ? '/api/shopmap/' : 'api/';
+async function accessToken() {
+  const auth = homeAssistant();
+  if (!auth) return state.token;
+  if (auth.expired) await auth.refreshAccessToken();
+  return auth.accessToken;
+}
 
 export function store() {
   const s = state.stores[state.storeId];
@@ -81,9 +93,10 @@ export function patchStore(patch) {
 }
 
 export async function api(method, path, body) {
-  const res = await fetch(`api/${path}`, {
+  const token = await accessToken();
+  const res = await fetch(API + path, {
     method,
-    headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(state.token ? { authorization: `Bearer ${state.token}` } : {}) },
+    headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(12000),
   });
@@ -95,9 +108,9 @@ export async function api(method, path, body) {
 export async function connect() {
   try {
     const status = await api('GET', 'status');
-    Object.assign(online, { server: true, needsToken: false, homeAssistant: status.homeAssistant });
+    Object.assign(online, { server: true, needsToken: false, homeAssistant: status.homeAssistant, inbox: status.inbox !== false });
   } catch (e) {
-    Object.assign(online, { server: false, needsToken: e.status === 401, homeAssistant: false });
+    Object.assign(online, { server: false, needsToken: e.status === 401, homeAssistant: false, inbox: false });
   }
   return online.server;
 }
@@ -148,8 +161,12 @@ export async function pullStore() {
 export async function pullCommunity() {
   const id = state.storeId;
   if (!state.community || !isShareable(id)) return false;
-  const res = await fetch(`${DATA_URL}${id}.json`, { signal: AbortSignal.timeout(8000) });
-  if (!res.ok) return false;
+  let res = null;
+  for (const base of DATA_URLS) {
+    res = await fetch(`${base}${id}.json`, { signal: AbortSignal.timeout(8000) }).catch(() => null);
+    if (res && (res.ok || res.status === 404)) break;
+  }
+  if (!res?.ok) return false;
   const { sections, products, ...shape } = fromCommunity(await res.json());
   if (!state.stores[id]) return false;
   state.shared[id] = { sections, products };
@@ -175,7 +192,7 @@ export async function shareStore(layout) {
 export async function pullLists(parseList) {
   if (!online.server) return 0;
   let added = 0;
-  for (const entry of await api('GET', 'inbox')) {
+  for (const entry of online.inbox ? await api('GET', 'inbox') : []) {
     added += addItems(parseList(entry.text));
     await api('DELETE', `inbox/${entry.id}`);
   }

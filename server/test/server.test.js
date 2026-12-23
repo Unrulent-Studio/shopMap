@@ -63,8 +63,3 @@ test('Home Assistant read and tick-off', async (t) => {
   assert.deepEqual(seen[0], ['http://ha/api/services/todo/get_items?return_response', { entity_id: 'todo.x', status: ['needs_action'] }, 'Bearer T']);
   assert.deepEqual(seen[1].slice(0, 2), ['http://ha/api/services/todo/update_item', { entity_id: 'todo.x', item: 'u1', status: 'completed' }]);
 });
-
-test('as an add-on, only the Home Assistant gateway may connect', async (t) => {
-  assert.equal((await (await start(t, { allowFrom: '172.30.32.2' }))('GET', '/')).status, 403);
-  assert.equal((await (await start(t, { allowFrom: '127.0.0.1' }))('GET', '/')).status, 200);
-});

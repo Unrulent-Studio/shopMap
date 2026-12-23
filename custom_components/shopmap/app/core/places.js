@@ -29,12 +29,12 @@ export async function geocode(text, fetcher = fetch) {
 
 // "REWE" + "Müller oHG" -> "REWE Müller oHG": the chain decides the starting layout.
 function storeName({ name, brand }) {
-  if (!name || !brand) return name || brand || 'Supermarket';
+  if (!name || !brand) return name || brand || 'Store';
   return name.toLowerCase().includes(brand.toLowerCase()) ? name : `${brand} ${name}`;
 }
 
 export async function nearbyStores(pos, radius = 2000, fetcher = fetch) {
-  const query = `[out:json][timeout:15];nwr(around:${radius},${pos.lat},${pos.lon})["shop"="supermarket"];out center tags;`;
+  const query = `[out:json][timeout:15];nwr(around:${radius},${pos.lat},${pos.lon})["shop"~"^(supermarket|chemist)$"];out center tags;`;
   const res = await fetcher(OVERPASS, { method: 'POST', body: new URLSearchParams({ data: query }) });
   if (!res.ok) throw new Error(`Store search failed (${res.status})`);
   const { elements = [] } = await res.json();

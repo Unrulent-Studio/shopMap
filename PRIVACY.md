@@ -7,7 +7,7 @@ shopMap has no accounts, no analytics, no advertising and no cookies.
 Your shopping list, your stores and your corrections are saved in your browser.
 The project runs no server that could receive them.
 
-If you use the Home Assistant add-on or host the server yourself, the list and
+If you use the Home Assistant integration or host the server yourself, the list and
 store maps are also kept on **your** server, and nowhere else.
 
 ## When the app contacts someone else
@@ -15,7 +15,7 @@ store maps are also kept on **your** server, and nowhere else.
 | When | Who | What is sent |
 | --- | --- | --- |
 | You search for a supermarket | OpenStreetMap services (Overpass, Nominatim) | Your position or the address you typed |
-| You open a store | GitHub, where the community maps are stored | The store's OpenStreetMap id |
+| You open a store | jsDelivr, a free delivery network for files on GitHub, or GitHub itself | The store's OpenStreetMap id |
 | You open the app | Whoever hosts the copy you use | What every website visit reveals: your IP address |
 
 Looking up community maps can be switched off on the Store tab

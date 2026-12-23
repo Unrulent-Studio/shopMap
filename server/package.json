@@ -1,6 +1,6 @@
 {
   "name": "shopmap",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Turns a shopping list into the shortest sensible walk through your supermarket",

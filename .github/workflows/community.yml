@@ -27,7 +27,7 @@ jobs:
           # Several maps can arrive at once: merge on top of the latest data and try again if someone was faster.
           for attempt in 1 2 3 4 5 6; do
             git fetch -q origin "$GITHUB_REF_NAME" && git reset -q --hard FETCH_HEAD
-            GITHUB_OUTPUT=result.txt node shopmap/tools/merge-contribution.mjs
+            GITHUB_OUTPUT=result.txt node server/tools/merge-contribution.mjs
             grep -q '^ok=true$' result.txt || break
             git add community/stores
             git commit -q -m "Community map: $(sed -n 's/^store=//p' result.txt)" || break

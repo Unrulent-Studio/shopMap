@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classify } from '../public/core/sections.js';
-import { parseList } from '../public/core/parse.js';
-import { applyPatch, distance, learnFound, learnMoved, locate, mergePatches, newLayout, slotPoint } from '../public/core/layout.js';
-import { COLD_LEVELS, planRoute, solve } from '../public/core/route.js';
-import { nearbyStores, parseCoordinates } from '../public/core/places.js';
+import { classify } from '../../custom_components/shopmap/app/core/sections.js';
+import { parseList } from '../../custom_components/shopmap/app/core/parse.js';
+import { applyPatch, distance, learnFound, learnMoved, locate, mergePatches, newLayout, slotPoint } from '../../custom_components/shopmap/app/core/layout.js';
+import { COLD_LEVELS, planRoute, solve } from '../../custom_components/shopmap/app/core/route.js';
+import { nearbyStores, parseCoordinates } from '../../custom_components/shopmap/app/core/places.js';
 
 test('classifies German, English and Dutch items', () => {
   const cases = {
