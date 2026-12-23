@@ -1,7 +1,7 @@
 // Community store maps live as plain files in the public repository. Reading
 // them needs no server. Writing goes through a GitHub issue that a workflow
 // validates and merges (see tools/merge-contribution.mjs).
-import { applyPatch, isConfirmed, newLayout, parseSlot } from './layout.js';
+import { applyPatch, isConfirmed, newLayout, parseSlot, sectionSlot } from './layout.js';
 import { classify, normalize, sectionById } from './sections.js';
 
 export const REPO = 'Unrulent-Studio/shopMap';
@@ -25,13 +25,15 @@ export const isShareable = (id) => /^(node|way|relation)-\d{1,15}$/.test(id || '
 /** Exactly what leaves the device when someone shares a store. */
 export function contribution(layout) {
   const sections = {}, products = {};
-  for (const id of Object.keys(layout.sections)) if (isConfirmed(layout, id)) sections[id] = layout.sections[id];
+  // One spot per section is shared: the first one the shopper confirmed.
+  for (const id of Object.keys(layout.sections)) if (isConfirmed(layout, id)) sections[id] = sectionSlot(layout, id);
   for (const [key, slot] of Object.entries(layout.products)) {
     // Only words from the built-in dictionary: free text never leaves the device.
     const section = classify(key);
     if (section && !PRIVATE_SECTIONS.has(section) && key.length <= 40 && parseSlot(slot)) products[key] = slot;
   }
   const out = { v: 1, id: layout.id, name: layout.name, aisles: layout.aisles, entrance: layout.entrance, gap: layout.gap, sections, products };
+  if (layout.checkout === 'same') out.checkout = 'same';
   if (Number.isFinite(layout.lat) && Number.isFinite(layout.lon)) Object.assign(out, { lat: +layout.lat.toFixed(5), lon: +layout.lon.toFixed(5) });
   return out;
 }
@@ -55,7 +57,7 @@ export function parseContribution(text) {
     if (!section || PRIVATE_SECTIONS.has(section) || key.length > 40) delete clean.products[key];
   }
   for (const field of ['sections', 'products']) {
-    for (const [key, slot] of Object.entries(clean[field])) if (parseSlot(slot).aisle > clean.aisles) delete clean[field][key];
+    for (const [key, slot] of Object.entries(clean[field])) if (!(parseSlot(slot)?.aisle <= clean.aisles)) delete clean[field][key];
   }
   if (!Object.keys(clean.sections).length && !Object.keys(clean.products).length) throw new Error('This map has no confirmed places yet.');
   // Set by the relay for people who share without a GitHub account.
@@ -73,7 +75,7 @@ const daysBetween = (a, b) => (Date.parse(b) - Date.parse(a)) / 86400000;
  */
 export function mergeContribution(file, c, who, today) {
   const out = file ? structuredClone(file) : { id: c.id, votes: { sections: {}, products: {} } };
-  Object.assign(out, { name: file?.name || c.name, aisles: c.aisles, entrance: c.entrance, gap: c.gap, updated: today });
+  Object.assign(out, { name: file?.name || c.name, aisles: c.aisles, entrance: c.entrance, gap: c.gap, checkout: c.checkout === 'same' ? 'same' : undefined, updated: today });
   if (c.lat !== undefined && out.lat === undefined) Object.assign(out, { lat: c.lat, lon: c.lon });
   for (const field of ['sections', 'products']) {
     const votes = out.votes[field] ??= {};
@@ -99,8 +101,8 @@ export function mergeContribution(file, c, who, today) {
 
 /** A downloaded store file -> the part the app uses, with anything unexpected dropped. */
 export function fromCommunity(file) {
-  const { aisles, entrance, gap, sections, products } = applyPatch(newLayout('x', 'x'), file || {});
-  for (const key of Object.keys(sections)) if (!sectionById[key]) delete sections[key];
+  const { aisles, entrance, gap, checkout = 'opposite', sections, products } = applyPatch(newLayout('x', 'x'), file || {});
+  for (const key of Object.keys(sections)) if (!sectionById[key] || !parseSlot(sections[key])) delete sections[key];
   for (const key of Object.keys(products)) if (key !== normalize(key)) delete products[key];
-  return { aisles, entrance, gap, sections, products };
+  return { aisles, entrance, gap, checkout, sections, products };
 }

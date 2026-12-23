@@ -10,7 +10,10 @@ from typing import Any
 from .const import SECTION_IDS
 
 MIN_AISLES, MAX_AISLES = 2, 14
-SLOT = re.compile(r"^(?:a\d{1,2}-[fmb]|w\d{1,2})$")
+_ONE = r"(?:a\d{1,2}-[fmb]|w\d{1,2})"
+SLOT = re.compile(rf"^{_ONE}$")
+# A section can be in up to three spots, or "?" when its place is not known.
+SECTION_SLOTS = re.compile(rf"^(?:\?|{_ONE}(?:,{_ONE}){{0,2}})$")
 STORE_ID = re.compile(r"^[a-z]+-[a-z0-9]{1,40}$")
 
 
@@ -32,6 +35,7 @@ def new_layout(store_id: str) -> dict[str, Any]:
         "name": "Store",
         "aisles": 6,
         "entrance": "right",
+        "checkout": "opposite",
         "gap": False,
         "sections": {},
         "products": {},
@@ -63,6 +67,8 @@ def apply_patch(layout: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]
         out["entrance"] = patch["entrance"]
     if isinstance(patch.get("gap"), bool):
         out["gap"] = patch["gap"]
+    if patch.get("checkout") in ("same", "opposite"):
+        out["checkout"] = patch["checkout"]
     if _number(patch.get("lat")) and _number(patch.get("lon")):
         out["lat"], out["lon"] = patch["lat"], patch["lon"]
 
@@ -80,6 +86,8 @@ def apply_patch(layout: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]
                 continue
             if slot is None:
                 out[field].pop(key, None)
-            elif isinstance(slot, str) and SLOT.match(slot):
+            elif isinstance(slot, str) and (
+                SECTION_SLOTS if field == "sections" else SLOT
+            ).match(slot):
                 out[field][key] = slot
     return out
