@@ -151,3 +151,17 @@ test('the Home Assistant integration knows the same sections and files as the ap
   const sw = readFileSync(join(root, 'app/sw.js'), 'utf8');
   for (const [, file] of sw.slice(sw.indexOf('SHELL'), sw.indexOf('];')).matchAll(/'([^']+)'/g)) readFileSync(join(root, 'app', file));
 });
+
+test('only one spot per section is shared, and odd values cannot break the merge', () => {
+  const mine = applyPatch(newLayout('node-1', 'Jumbo'), { checkout: 'same', sections: { dairy: 'w2,a5-m', bread: '?' } });
+  const c = contribution(mine);
+  assert.deepEqual(c.sections, { dairy: 'w2' });
+  assert.equal(c.checkout, 'same');
+  const text = (map) => '```json\n' + JSON.stringify(map) + '\n```';
+  const parsed = parseContribution(text({ ...c, sections: { dairy: 'w2', bread: '?', meat: 'w1,w2' } }));
+  assert.deepEqual(parsed.sections, { dairy: 'w2' });
+  const file = mergeContribution(null, parsed, 'u1', '2026-01-01');
+  assert.equal(file.checkout, 'same');
+  assert.equal(fromCommunity({ ...file, sections: { dairy: 'w2', meat: 'w1,w2', bread: '?' } }).checkout, 'same');
+  assert.deepEqual(fromCommunity({ ...file, sections: { dairy: 'w2', meat: 'w1,w2', bread: '?' } }).sections, { dairy: 'w2' });
+});

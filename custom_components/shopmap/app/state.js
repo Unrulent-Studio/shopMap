@@ -84,6 +84,22 @@ export function chooseStore(place) {
   save();
 }
 
+/** Turn a store that was added by name into the real one, keeping everything learned. */
+export function linkStore(place) {
+  const { shared, ...old } = store();
+  const { id, name, lat, lon } = place;
+  const { aisles, entrance, checkout, gap } = old;
+  const sections = { ...state.stores[id]?.sections, ...old.sections }, products = { ...state.stores[id]?.products, ...old.products };
+  state.stores[id] = { ...old, id, name, lat, lon, sections, products };
+  state.pending.stores[id] = mergePatches(state.pending.stores[id], { name, lat, lon, aisles, entrance, checkout, gap, sections, products });
+  state.custom[id] = true;
+  for (const key of ['stores', 'custom', 'shared']) delete state[key][old.id];
+  delete state.pending.stores[old.id];
+  state.storeId = id;
+  save();
+  sync();
+}
+
 export function patchStore(patch) {
   const id = state.storeId;
   state.stores[id] = applyPatch(state.stores[id], patch);

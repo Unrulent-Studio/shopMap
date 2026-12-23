@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classify } from '../../custom_components/shopmap/app/core/sections.js';
 import { parseList } from '../../custom_components/shopmap/app/core/parse.js';
-import { applyPatch, distance, learnFound, learnMoved, locate, mergePatches, newLayout, slotPoint } from '../../custom_components/shopmap/app/core/layout.js';
+import { applyPatch, distance, endpoints, learnFound, learnMoved, locate, mergePatches, newLayout, sectionsBySlot, slotPoint } from '../../custom_components/shopmap/app/core/layout.js';
 import { COLD_LEVELS, planRoute, solve } from '../../custom_components/shopmap/app/core/route.js';
-import { nearbyStores, parseCoordinates } from '../../custom_components/shopmap/app/core/places.js';
+import { nearbyStores, parseCoordinates, searchStores } from '../../custom_components/shopmap/app/core/places.js';
 
 test('classifies German, English and Dutch items', () => {
   const cases = {
@@ -125,4 +125,69 @@ test('nearby stores are sorted by distance', async () => {
   ] });
   const out = await nearbyStores({ lat: 52, lon: 4 }, 2000, fake);
   assert.deepEqual(out.map((s) => [s.id, s.name, s.metres]), [['node-1', 'Near', 111], ['way-2', 'Far', 1112]]);
+});
+
+test('a section can be in several spots, or in none when the guess was wrong', () => {
+  const base = newLayout('x-1', 'X', { entrance: 'left' });
+  const milk = { name: 'Milch', section: 'dairy' };
+  const two = applyPatch(base, { sections: { dairy: 'w2,a5-m' } });
+  assert.deepEqual(locate(two, milk), { slot: 'w2', sure: true, trust: 2, also: ['a5-m'] });
+  assert.ok(sectionsBySlot(two)['w2'].includes('dairy') && sectionsBySlot(two)['a5-m'].includes('dairy'));
+  assert.deepEqual(planRoute(two, [milk]).stops[0].also, ['a5-m']);
+  assert.equal(learnFound(two, milk), null);
+
+  const none = applyPatch(base, { sections: { dairy: '?' } });
+  assert.equal(locate(none, milk).slot, null);
+  assert.ok(!Object.values(sectionsBySlot(none)).flat().includes('dairy'));
+  assert.equal(planRoute(none, [milk]).unknown.length, 1);
+  // Finding it later places the whole section again.
+  assert.deepEqual(learnMoved(none, milk, 'a3-b').sections, { dairy: 'a3-b' });
+
+  for (const bad of ['w2,nope', 'w1,w2,w3,w4', '', 5]) assert.equal(applyPatch(base, { sections: { dairy: bad } }).sections.dairy, undefined);
+  assert.equal(applyPatch(base, { products: { milch: 'w1,w2' } }).products.milch, undefined);
+  // A spot beyond the last aisle is ignored, the others still count.
+  assert.equal(locate(applyPatch(base, { aisles: 3, sections: { dairy: 'w9,a2-m' } }), milk).slot, 'a2-m');
+});
+
+test('the checkout can be next to the entrance', () => {
+  const across = newLayout('x-1', 'X', { entrance: 'left', aisles: 8 });
+  const beside = applyPatch(across, { checkout: 'same' });
+  assert.deepEqual([endpoints(across).entrance.x, endpoints(across).checkout.x], [4, 32]);
+  assert.deepEqual([endpoints(beside).entrance.x, endpoints(beside).checkout.x], [4, 8]);
+  assert.deepEqual(endpoints(applyPatch(beside, { entrance: 'right' })).checkout.x, 28);
+  assert.equal(applyPatch(across, { checkout: 'roof' }).checkout, 'opposite');
+  const item = [{ name: 'Milch', section: 'dairy' }];
+  assert.ok(planRoute(beside, item).metres !== planRoute(across, item).metres);
+});
+
+test('store search: names, links, and a second source when the first is busy', async () => {
+  const shop = (id, name, lat, type = 'supermarket') => ({ osm_type: 'node', osm_id: id, category: 'shop', type, name, lat: String(lat), lon: '5.2', address: { road: 'Plein', house_number: '3', city: 'Almere' } });
+  const calls = [];
+  const net = (routes) => async (url, options) => {
+    const u = String(url); calls.push(u);
+    assert.ok(options?.signal, 'every request has a time limit');
+    for (const [part, answer] of routes) if (u.includes(part)) return typeof answer === 'number' ? new Response('', { status: answer }) : Response.json(answer);
+    throw new TypeError('offline');
+  };
+  // A store name with a town gives the stores directly.
+  let out = await searchStores('Albert Heijn Almere', net([['q=Albert', [shop(1, 'Albert Heijn', 52.37), { category: 'office', type: 'company', osm_type: 'node', osm_id: 9, name: 'Albert Heijn HQ' }]]]));
+  assert.deepEqual(out.map((s) => [s.id, s.name, s.address]), [['node-1', 'Albert Heijn', 'Plein 3, Almere']]);
+
+  // An address: stores around it. The first source answers 502, the second takes over.
+  calls.length = 0;
+  out = await searchStores('Stationsplein 1 Almere', net([['overpass', 502], ['q=Stationsplein', [{ category: 'place', type: 'house', lat: '52.37', lon: '5.2' }]],
+    ['q=supermarket', [shop(2, 'Far', 52.38), shop(3, 'Near', 52.371)]], ['q=chemist', [shop(4, 'Etos', 52.372, 'chemist')]]]));
+  assert.deepEqual(out.map((s) => s.name), ['Near', 'Etos', 'Far']);
+  assert.ok(out[0].metres > 100 && out[0].metres < 120);
+
+  // Links: coordinates, a place name, or a clear message.
+  out = await searchStores('https://www.google.com/maps/place/X/@52.1,4.1,17z/data=!3d52.3702!4d5.2', net([['overpass', { elements: [{ type: 'node', id: 7, lat: 52.3702, lon: 5.2, tags: { brand: 'Jumbo' } }] }]]));
+  assert.deepEqual(out.map((s) => [s.id, s.metres]), [['node-7', 0]]);
+  out = await searchStores('https://www.google.com/maps/place/Albert+Heijn/data=xyz', net([['q=Albert+Heijn', [shop(1, 'Albert Heijn', 52.37)]]]));
+  assert.equal(out[0].id, 'node-1');
+  await assert.rejects(searchStores('https://maps.app.goo.gl/AbCd123', net([])), /Short Google Maps links/);
+  await assert.rejects(searchStores('qqqq', net([['q=qqqq', []]])), /Nothing found/);
+  // Everything down: one clear message instead of waiting forever.
+  await assert.rejects(searchStores('Almere', net([])), /not answering/);
+  await assert.rejects(nearbyStores({ lat: 52, lon: 5 }, 1000, net([])), /not answering/);
 });

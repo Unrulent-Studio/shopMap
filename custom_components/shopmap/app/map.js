@@ -55,10 +55,15 @@ export function drawMap(layout, { plan = null, onSlot = null, icons = true } = {
   }
 
   const { entrance, checkout } = endpoints(layout);
-  svg.append(
-    s('text', { class: 'door', x: entrance.x, y: height - 0.9 }, 'Entrance'),
-    s('text', { class: 'door', x: checkout.x, y: height - 0.9 }, 'Checkout'),
-  );
+  if (layout.checkout === 'same') {
+    // Side by side there is no room for two labels.
+    svg.append(s('text', { class: 'door', x: (entrance.x + checkout.x) / 2, y: height - 0.9 }, entrance.x < checkout.x ? 'Entrance · Checkout' : 'Checkout · Entrance'));
+  } else {
+    svg.append(
+      s('text', { class: 'door', x: entrance.x, y: height - 0.9 }, 'Entrance'),
+      s('text', { class: 'door', x: checkout.x, y: height - 0.9 }, 'Checkout'),
+    );
+  }
 
   if (plan) {
     const points = [plan.begin, ...plan.stops.map((p) => p.point), plan.checkout];

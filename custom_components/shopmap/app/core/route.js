@@ -125,16 +125,17 @@ const itemCold = (item) => (item.section ? sectionById[item.section].cold : 0);
 /**
  * Plan the walk for the open items.
  * from: spot of the last pick (defaults to the entrance); load: coldness already in the cart.
- * Returns { stops: [{ slot, items, sure, point }], unknown: [items], metres }.
+ * Returns { stops: [{ slot, items, also (other spots worth a look), sure, point }], unknown: [items], metres }.
  */
 export function planRoute(layout, items, { cold = 'normal', from = null, load = 0 } = {}) {
   const bySlot = new Map(), unknown = [];
   for (const item of items) {
-    const { slot, sure, trust } = locate(layout, item);
+    const { slot, sure, trust, also = [] } = locate(layout, item);
     if (!slot) { unknown.push(item); continue; }
-    if (!bySlot.has(slot)) bySlot.set(slot, { slot, items: [], sure: true, trust: 2, cold: 0, point: slotPoint(slot) });
+    if (!bySlot.has(slot)) bySlot.set(slot, { slot, items: [], also: [], sure: true, trust: 2, cold: 0, point: slotPoint(slot) });
     const stop = bySlot.get(slot);
     stop.items.push(item);
+    for (const s of also) if (!stop.also.includes(s)) stop.also.push(s);
     stop.sure &&= sure;
     stop.trust = Math.min(stop.trust, trust);
     stop.cold = Math.max(stop.cold, itemCold(item));

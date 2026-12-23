@@ -1,11 +1,11 @@
 import { SECTIONS, sectionById } from './core/sections.js';
 import { parseList } from './core/parse.js';
-import { MAX_AISLES, MIN_AISLES, isConfirmed, learnFound, learnMoved, sectionSlot, slotLabel, trust } from './core/layout.js';
+import { MAX_AISLES, MAX_SPOTS, MIN_AISLES, UNKNOWN, isConfirmed, learnFound, learnMoved, parseSlots, sectionSlots, slotLabel, trust } from './core/layout.js';
 import { RELAY_URL, contribution, isShareable, shareUrl } from './core/community.js';
 import { chainOf } from './core/chains.js';
 import { planRoute } from './core/route.js';
-import { geocode, nearbyStores } from './core/places.js';
-import { addItems, chooseStore, connect, online, openItems, patchStore, pullCommunity, pullLists, pullStore, save, shareStore, setDone, setSection, state, store, sync } from './state.js';
+import { nearbyStores, searchStores } from './core/places.js';
+import { addItems, chooseStore, connect, linkStore, online, openItems, patchStore, pullCommunity, pullLists, pullStore, save, shareStore, setDone, setSection, state, store, sync } from './state.js';
 import { drawMap } from './map.js';
 
 const $ = (id) => document.getElementById(id);
@@ -132,22 +132,25 @@ function beginTrip() {
   Promise.allSettled([pullStore(), pullCommunity()]).then(() => tab === 'go' && !$('sheet').open && render());
 }
 
-function findSheet(then) {
+// link: the current store was added by name and is now matched to the real one.
+function findSheet(then, { link = false } = {}) {
   const results = h('div', { class: 'results', 'aria-live': 'polite' });
-  const pick = (place) => { if (place.id !== state.storeId || !store()) chooseStore(place); closeSheet(); then(); };
+  const pick = (place) => {
+    if (link) linkStore(place); else if (place.id !== state.storeId || !store()) chooseStore(place);
+    closeSheet(); then();
+  };
   const row = (p, note) => h('button', { onclick: () => pick(p) }, h('strong', {}, p.name), h('span', {}, note));
-  const known = Object.values(state.stores).sort((a, b) => (b.id === state.storeId) - (a.id === state.storeId));
+  const known = link ? [] : Object.values(state.stores).sort((a, b) => (b.id === state.storeId) - (a.id === state.storeId));
 
-  async function search(getPosition, radius) {
+  const far = (m) => (m === undefined ? '' : m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1)} km`);
+  async function search(getStores) {
     results.replaceChildren(h('p', {}, 'Looking for stores…'));
     try {
-      const pos = await getPosition();
-      if (!pos) throw new Error('That address was not found. Try adding the city.');
-      const found = await nearbyStores(pos, radius);
-      if (!found.length) throw new Error('No store found nearby. You can add it by name below.');
-      results.replaceChildren(...found.map((p) => row(p, [p.address, p.metres < 1000 ? `${p.metres} m` : `${(p.metres / 1000).toFixed(1)} km`].filter(Boolean).join(' · '))));
+      const found = await getStores();
+      if (!found.length) throw new Error(`No store found there. Try the store name with the town${link ? '.' : ', or add the store by name below.'}`);
+      results.replaceChildren(...found.map((p) => row(p, [p.address, far(p.metres)].filter(Boolean).join(' · '))));
     } catch (e) {
-      results.replaceChildren(h('p', { class: 'error' }, e instanceof TypeError ? 'The map service could not be reached. Pick a known store or add one by name.' : e.message));
+      results.replaceChildren(h('p', { class: 'error' }, e.message));
     }
   }
   const locateMe = () => new Promise((ok, fail) => {
@@ -155,15 +158,15 @@ function findSheet(then) {
     navigator.geolocation.getCurrentPosition((p) => ok({ lat: p.coords.latitude, lon: p.coords.longitude }),
       () => fail(new Error('Your location is not available. Enter an address instead.')), { timeout: 10000, maximumAge: 60000, enableHighAccuracy: true });
   });
-  const address = h('input', { placeholder: 'Address, or a Google Maps link', 'aria-label': 'Address or Google Maps link' });
+  const address = h('input', { placeholder: 'Store and town, or an address', 'aria-label': 'Store name and town, or an address' });
   const name = h('input', { placeholder: 'Store name', 'aria-label': 'Store name' });
 
   openSheet('Which store?',
     known.length > 0 && h('div', { class: 'results' }, known.map((s) => row(s, s.id === state.storeId ? 'Last used' : 'Known store'))),
-    h('button', { class: 'secondary', onclick: () => search(locateMe, 1000) }, 'Use my location'),
-    h('form', { class: 'add', onsubmit: (e) => { e.preventDefault(); if (address.value.trim()) search(() => geocode(address.value), 1500); } }, address, h('button', {}, 'Search')),
+    h('button', { class: 'secondary', onclick: () => search(async () => nearbyStores(await locateMe(), 1000)) }, 'Use my location'),
+    h('form', { class: 'add', onsubmit: (e) => { e.preventDefault(); if (address.value.trim()) search(() => searchStores(address.value)); } }, address, h('button', {}, 'Search')),
     results,
-    h('details', {}, h('summary', {}, 'My store is not listed'),
+    !link && h('details', {}, h('summary', {}, 'My store is not listed'),
       h('form', { class: 'add', onsubmit: (e) => {
         e.preventDefault();
         if (name.value.trim()) pick({ id: `own-${Math.random().toString(36).slice(2, 12)}`, name: name.value.trim() });
@@ -190,6 +193,7 @@ function goView() {
     head,
     next && h('section', { class: `tag${next.cold === 1 ? ' frozen' : ''}` },
       h('p', { class: 'where' }, slotLabel(next.slot), !next.sure && h('span', { class: 'guess' }, next.trust ? 'from other shoppers' : 'best guess')),
+      next.also.length > 0 && h('p', { class: 'sub' }, `Also try: ${next.also.map(slotLabel).join('; ')}`),
       h('ul', {}, next.items.map((i) => stopItem(i, next)))),
     drawMap(layout, { plan: p, icons: false }),
     p.unknown.length > 0 && h('section', { class: 'unknowns' }, h('h2', {}, 'Location unknown'),
@@ -266,6 +270,7 @@ function storeView() {
   }
   const sure = SECTIONS.filter((s) => isConfirmed(layout, s.id)).length;
   const others = SECTIONS.filter((s) => trust(layout, s.id) === 1).length;
+  const hidden = SECTIONS.filter((s) => layout.sections[s.id] === UNKNOWN);
   const edit = (patch) => { state.custom[layout.id] = true; patchStore(patch); render(); };
   return [
     h('header', { class: 'top' }, h('div', {}, h('h1', {}, layout.name), h('p', { class: 'sub' }, `${sure} of ${SECTIONS.length} sections confirmed by you${others ? `, ${others} more by other shoppers` : ''}`)),
@@ -278,29 +283,50 @@ function storeView() {
         h('output', {}, String(layout.aisles)),
         h('button', { 'aria-label': 'More aisles', disabled: layout.aisles >= MAX_AISLES, onclick: () => edit({ aisles: layout.aisles + 1 }) }, '+'))),
       h('div', {}, h('span', {}, 'Entrance'), h('button', { class: 'secondary', onclick: () => edit({ entrance: layout.entrance === 'left' ? 'right' : 'left' }) }, layout.entrance === 'left' ? 'Left side' : 'Right side')),
+      h('div', {}, h('span', {}, 'Checkout'), h('button', { class: 'secondary', onclick: () => edit({ checkout: layout.checkout === 'same' ? 'opposite' : 'same' }) }, layout.checkout === 'same' ? 'Next to the entrance' : 'Opposite side')),
       h('label', {}, h('span', {}, 'Cross-aisle halfway'), h('input', { type: 'checkbox', checked: layout.gap, onchange: (e) => edit({ gap: e.target.checked }) })),
       h('label', {}, h('span', {}, 'Use maps from other shoppers'), h('input', { type: 'checkbox', checked: state.community, onchange: (e) => {
         state.community = e.target.checked; save(); render();
         if (state.community) pullCommunity().then(render, () => {});
       } }))),
-    isShareable(layout.id) && sure > 0 && h('button', { class: 'secondary wide', onclick: shareSheet }, 'Share this map'),
+    hidden.length > 0 && h('p', { class: 'sub' }, `Not on the map yet: ${hidden.map((s) => s.label).join(', ')}. Tap a spot to place them.`),
+    isShareable(layout.id)
+      ? [h('button', { class: 'secondary wide', disabled: sure === 0, onclick: shareSheet }, 'Share this map'),
+        sure === 0 && h('p', { class: 'sub' }, 'Confirm at least one spot first: tap it on the map, or tick items while you shop.')]
+      : [h('p', { class: 'sub' }, 'This store was added by name. To share its map with other shoppers, match it to the real store. Everything you set up is kept.'),
+        h('button', { class: 'secondary wide', onclick: () => findSheet(() => show('store'), { link: true }) }, 'Find the real store')],
   ];
 }
 
 function slotSheet(slot) {
   const layout = store();
-  const choice = new Map();
-  openSheet(slotLabel(slot), h('p', {}, 'What is here?'),
-    h('div', { class: 'choices' }, SECTIONS.map((s) => {
-      const here = isConfirmed(layout, s.id) && sectionSlot(layout, s.id) === slot;
-      const b = h('button', { 'aria-pressed': String(here), onclick: () => {
-        const on = b.getAttribute('aria-pressed') !== 'true';
-        b.setAttribute('aria-pressed', String(on));
-        if (on === here) choice.delete(s.id); else choice.set(s.id, on ? slot : null);
-      } }, `${s.icon} ${s.label}`);
+  // What the map shows here now: 'yes' (confirmed), 'guess' (a guess or from other shoppers) or 'no'.
+  const before = (s) => (!sectionSlots(layout, s.id).includes(slot) ? 'no' : isConfirmed(layout, s.id) ? 'yes' : 'guess');
+  const now = new Map(SECTIONS.map((s) => [s.id, before(s)]));
+  const paint = (b, s) => {
+    const v = now.get(s.id);
+    b.setAttribute('aria-pressed', v === 'yes' ? 'true' : v === 'guess' ? 'mixed' : 'false');
+    b.textContent = `${s.icon} ${s.label}${v === 'guess' ? ' · guess' : ''}`;
+  };
+  function save() {
+    const sections = {};
+    for (const s of SECTIONS) {
+      const was = before(s), is = now.get(s.id);
+      if (was === is) continue;
+      const mine = (isConfirmed(layout, s.id) ? parseSlots(layout.sections[s.id]) : []).filter((x) => x !== slot);
+      if (is === 'yes') mine.push(slot);
+      // Nothing left: remember that it is not here, so the guess does not come back.
+      sections[s.id] = mine.slice(-MAX_SPOTS).join(',') || UNKNOWN;
+    }
+    patchStore({ sections }); closeSheet(); render();
+  }
+  openSheet(slotLabel(slot), h('p', {}, 'What is here? Tap a guess once to confirm it, twice to remove it. A section can be in up to three spots.'),
+    h('div', { class: 'choices' }, SECTIONS.slice().sort((a, b) => (now.get(a.id) === 'no') - (now.get(b.id) === 'no')).map((s) => {
+      const b = h('button', { onclick: () => { now.set(s.id, now.get(s.id) === 'yes' ? 'no' : 'yes'); paint(b, s); } });
+      paint(b, s);
       return b;
     })),
-    h('button', { class: 'primary', onclick: () => { patchStore({ sections: Object.fromEntries(choice) }); closeSheet(); render(); } }, 'Save'));
+    h('button', { class: 'primary', onclick: save }, 'Save'));
 }
 
 function shareSheet() {

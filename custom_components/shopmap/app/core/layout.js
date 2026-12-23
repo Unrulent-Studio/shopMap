@@ -15,7 +15,7 @@ const ZONE_Y = { f: DEPTH / 6, m: DEPTH / 2, b: (DEPTH * 5) / 6 };
 const ZONE_LABEL = { f: 'front', m: 'middle', b: 'back' };
 
 export const newLayout = (id, name, extra = {}) => ({
-  id, name, aisles: chainOf(name)?.aisles ?? 6, entrance: 'right', gap: false, sections: {}, products: {}, ...extra,
+  id, name, aisles: chainOf(name)?.aisles ?? 6, entrance: 'right', checkout: 'opposite', gap: false, sections: {}, products: {}, ...extra,
 });
 
 export function parseSlot(slot) {
@@ -45,9 +45,23 @@ export function slotPoint(slot) {
 }
 
 export function endpoints(layout) {
-  const left = { x: PITCH, y: 0 }, right = { x: layout.aisles * PITCH, y: 0 };
-  return layout.entrance === 'left' ? { entrance: left, checkout: right } : { entrance: right, checkout: left };
+  const door = (k) => ({ x: k * PITCH, y: 0 });
+  const n = layout.aisles, left = layout.entrance === 'left';
+  // Some stores have the checkouts right beside the entrance instead of across the store.
+  if (layout.checkout === 'same') return { entrance: door(left ? 1 : n), checkout: door(left ? 2 : n - 1) };
+  return { entrance: door(left ? 1 : n), checkout: door(left ? n : 1) };
 }
+
+/** A section's value -> its spots. One to three spots, or UNKNOWN ("not where the guess put it"). */
+export const UNKNOWN = '?';
+export const MAX_SPOTS = 3;
+export function parseSlots(value) {
+  if (value === UNKNOWN) return [];
+  if (typeof value !== 'string') return null;
+  const slots = [...new Set(value.split(','))];
+  return slots.length <= MAX_SPOTS && slots.every(parseSlot) ? slots : null;
+}
+const ownSlots = (layout, sectionId) => (parseSlots(layout.sections[sectionId]) || []).filter((s) => isValidSlot(layout, s));
 
 function templateSlot(layout, sectionId) {
   const [u, zone] = chainOf(layout.name)?.at[sectionId] || sectionById[sectionId].at;
@@ -57,19 +71,21 @@ function templateSlot(layout, sectionId) {
 }
 
 export function isConfirmed(layout, sectionId) {
-  return isValidSlot(layout, layout.sections[sectionId]);
+  return ownSlots(layout, sectionId).length > 0;
 }
 
 /** How much we know about a section: 2 = confirmed here, 1 = reported by other shoppers, 0 = guess. */
 export function trust(layout, sectionId) {
-  if (isConfirmed(layout, sectionId)) return 2;
+  if (isConfirmed(layout, sectionId) || layout.sections[sectionId] === UNKNOWN) return 2;
   return isValidSlot(layout, layout.shared?.sections?.[sectionId]) ? 1 : 0;
 }
 
-export function sectionSlot(layout, sectionId) {
+/** Every spot a section is at. Empty when the shopper said the guess was wrong and the real place is not known yet. */
+export function sectionSlots(layout, sectionId) {
   const t = trust(layout, sectionId);
-  return t === 2 ? layout.sections[sectionId] : t === 1 ? layout.shared.sections[sectionId] : templateSlot(layout, sectionId);
+  return t === 2 ? ownSlots(layout, sectionId) : [t === 1 ? layout.shared.sections[sectionId] : templateSlot(layout, sectionId)];
 }
+export const sectionSlot = (layout, sectionId) => sectionSlots(layout, sectionId)[0] ?? null;
 
 /** Where to find an item: { slot, sure, trust }. slot is null for unknown items. */
 export function locate(layout, item) {
@@ -80,12 +96,13 @@ export function locate(layout, item) {
   const shared = layout.shared?.products?.[key];
   if (known < 2 && isValidSlot(layout, shared)) return { slot: shared, sure: false, trust: 1 };
   if (!item.section) return { slot: null, sure: false, trust: 0 };
-  return { slot: sectionSlot(layout, item.section), sure: known === 2, trust: known };
+  const [slot = null, ...also] = sectionSlots(layout, item.section);
+  return { slot, sure: known === 2 && !!slot, trust: slot ? known : 0, ...(also.length && { also }) };
 }
 
 export function sectionsBySlot(layout) {
   const out = {};
-  for (const s of SECTIONS) (out[sectionSlot(layout, s.id)] ??= []).push(s.id);
+  for (const s of SECTIONS) for (const slot of sectionSlots(layout, s.id)) (out[slot] ??= []).push(s.id);
   return out;
 }
 
@@ -129,12 +146,13 @@ export function applyPatch(layout, patch) {
   if (Number.isInteger(patch.aisles)) next.aisles = Math.min(MAX_AISLES, Math.max(MIN_AISLES, patch.aisles));
   if (patch.entrance === 'left' || patch.entrance === 'right') next.entrance = patch.entrance;
   if (typeof patch.gap === 'boolean') next.gap = patch.gap;
+  if (patch.checkout === 'same' || patch.checkout === 'opposite') next.checkout = patch.checkout;
   if (Number.isFinite(patch.lat) && Number.isFinite(patch.lon)) { next.lat = patch.lat; next.lon = patch.lon; }
   for (const field of ['sections', 'products']) {
     for (const [key, slot] of Object.entries(patch[field] || {})) {
       if (field === 'sections' ? !Object.hasOwn(sectionById, key) : key !== normalize(key) || !key || key.length > 100) continue;
       if (slot === null) delete next[field][key];
-      else if (parseSlot(slot)) next[field][key] = slot;
+      else if (field === 'sections' ? parseSlots(slot) : parseSlot(slot)) next[field][key] = slot;
     }
   }
   return next;

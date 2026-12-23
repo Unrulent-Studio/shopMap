@@ -88,6 +88,7 @@ dialog h2 { margin: 0; font-size: 1.25rem; } dialog > .secondary { width: 100%; 
 .choices { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0 1rem; }
 .choices button { background: var(--card); border: 1.5px solid var(--line); }
 .choices [aria-pressed=true] { background: var(--green); color: var(--on-green); border-color: var(--green); }
+.choices [aria-pressed=mixed] { border: 1.5px dashed var(--green); }
 .results button { display: flex; justify-content: space-between; gap: 1rem; width: 100%; text-align: left; border-bottom: 1px solid var(--line); border-radius: 0; padding-inline: 0; }
 .results span { color: var(--soft); text-align: right; } details { margin-top: 1rem; } summary { cursor: pointer; padding: .5rem 0; }
 #toast { position: fixed; left: 50%; top: calc(.75rem + env(safe-area-inset-top)); transform: translateX(-50%); background: var(--ink); color: var(--floor); border-radius: .5rem; padding: .3rem 1rem; min-height: 2.75rem; display: flex; align-items: center; gap: .5rem; visibility: hidden; opacity: 0; max-width: calc(100% - 2rem); }
