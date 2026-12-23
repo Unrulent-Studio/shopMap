@@ -80,3 +80,50 @@ test('the merge tool writes a store file and never fails the workflow', () => {
     assert.match(run('$(rm -rf /) `x`'), /ok=false\nmessage=No map data/);
   } finally { rmSync(dir, { recursive: true }); }
 });
+
+test('chains set the size and known traits of an unmapped store', async () => {
+  const { chainOf } = await import('../public/core/chains.js');
+  const label = (n) => chainOf(n)?.label ?? null;
+  assert.deepEqual(['ALDI SÜD', 'Lidl', 'REWE Center', 'REWE Müller oHG', 'E center Schmidt', 'EDEKA Meier', 'nah & gut', 'Kaufland', 'Albert Heijn XL', 'AH to go', 'Hofladen Bauer', 'Ahorn Markt', 'Netto Marken-Discount'].map(label),
+    ['ALDI', 'Lidl', 'REWE Center', 'REWE', 'E center', 'EDEKA', 'EDEKA', 'Kaufland', 'Albert Heijn XL', 'Albert Heijn', null, null, 'Netto']);
+  assert.equal(newLayout('node-1', 'Lidl').aisles, 4);
+  assert.equal(newLayout('node-1', 'Kaufland').aisles, 12);
+  assert.equal(newLayout('node-1', 'Dorfladen').aisles, 6);
+  // Discounters start with the bakery station; a typical supermarket has bread at the back of the first aisle.
+  const bread = { name: 'Brot', section: 'bread' };
+  assert.equal(locate(newLayout('node-1', 'Lidl', { entrance: 'left' }), bread).slot, 'a1-f');
+  assert.equal(locate(newLayout('node-1', 'Dorfladen', { entrance: 'left' }), bread).slot, 'a1-b');
+});
+
+test('the relay checks a map and files it for the same merge step', async () => {
+  const { handle } = await import('../../relay/worker.js');
+  const sent = [];
+  const github = async (url, init) => { sent.push([url, init]); return new Response('{}', { status: 201 }); };
+  const post = (body) => handle(new Request('https://relay.example/', { method: 'POST', body: JSON.stringify(body) }), { GITHUB_TOKEN: 'T' }, github);
+  const device = 'ab'.repeat(16);
+
+  assert.equal((await handle(new Request('https://relay.example/', { method: 'OPTIONS' }), {})).headers.get('access-control-allow-origin'), '*');
+  assert.equal((await post({ device: 'nope', map: contribution(mine()) })).status, 400);
+  assert.equal((await post({ device, map: { v: 1, id: 'node-1', sections: { bogus: 'w1' } } })).status, 422);
+  assert.equal(sent.length, 0);
+
+  assert.equal((await post({ device, map: { ...contribution(mine()), evil: '<script>' } })).status, 200);
+  const [url, init] = sent[0];
+  assert.equal(url, 'https://api.github.com/repos/Unrulent-Studio/shopMap/issues');
+  assert.equal(init.headers.authorization, 'Bearer T');
+  const issue = JSON.parse(init.body);
+  assert.ok(issue.title.startsWith('Store map: '));
+  assert.ok(!issue.body.includes(device) && !issue.body.includes('evil'));
+
+  // The merge step trusts the device fingerprint only when the relay's account filed the issue.
+  const dir = mkdtempSync(join(tmpdir(), 'shopmap-r-'));
+  const tool = fileURLToPath(new URL('../tools/merge-contribution.mjs', import.meta.url));
+  const run = (user) => execFileSync('node', [tool], { env: { PATH: process.env.PATH, ISSUE_BODY: issue.body, ISSUE_USER_ID: user, RELAY_USER_ID: '777', DATA_DIR: dir }, encoding: 'utf8' });
+  try {
+    run('777'); run('555');
+    const voters = JSON.parse(readFileSync(join(dir, 'node-42.json'), 'utf8')).votes.sections.dairy.w2.u;
+    assert.equal(voters.length, 2);
+    assert.match(voters[0], /^d[0-9a-f]{12}$/);
+    assert.match(voters[1], /^[0-9a-f]{12}$/);
+  } finally { rmSync(dir, { recursive: true }); }
+});

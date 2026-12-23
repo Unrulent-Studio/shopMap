@@ -2,7 +2,7 @@
 // Changes meant for the server wait in `pending` until it can be reached.
 import { applyPatch, mergePatches, newLayout } from './core/layout.js';
 import { classify, normalize, sectionById } from './core/sections.js';
-import { DATA_URL, fromCommunity, isShareable } from './core/community.js';
+import { DATA_URL, RELAY_URL, contribution, fromCommunity, isShareable } from './core/community.js';
 
 const KEY = 'shopmap';
 const defaults = {
@@ -12,6 +12,8 @@ const defaults = {
   storeId: null,
   trip: null,         // { from, load, slots: [visited] }
   cold: 'normal',
+  autoShare: false,   // send confirmed spots to the community after each trip
+  device: '',         // random id so that one device counts once per store
   community: true,    // look up maps other shoppers shared
   shared: {},         // store id -> { sections, products } from the community
   custom: {},         // store id -> true once the user set aisles or entrance themselves
@@ -63,7 +65,7 @@ export function chooseStore(place) {
   if (!state.stores[place.id]) {
     const { id, name, lat, lon } = place;
     state.stores[id] = newLayout(id, name, { lat, lon });
-    state.pending.stores[id] = mergePatches({ name, lat, lon }, state.pending.stores[id]);
+    state.pending.stores[id] = mergePatches({ name, lat, lon, aisles: state.stores[id].aisles }, state.pending.stores[id]);
   }
   state.storeId = place.id;
   state.trip = null;
@@ -156,6 +158,17 @@ export async function pullCommunity() {
   const differs = Object.keys(shape).some((k) => mine[k] !== shape[k]);
   if (!state.custom[id] && differs && state.storeId === id) patchStore(shape);
   return true;
+}
+
+/** Send this store's confirmed spots to the community through the relay. No account needed. */
+export async function shareStore(layout) {
+  state.device ||= [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  save();
+  const res = await fetch(RELAY_URL, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ device: state.device, map: contribution(layout) }), signal: AbortSignal.timeout(12000),
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'Sharing did not work. Please try again later.');
 }
 
 /** Collect lists sent by Shortcuts, webhooks and Home Assistant. Returns how many items are new. */

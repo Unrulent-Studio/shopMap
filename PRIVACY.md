@@ -24,17 +24,27 @@ you can also add a store by name.
 
 ## Sharing a map
 
-Sharing never happens on its own. When you tap **Share this map**, the app shows
-the exact data first: the store's id, name and coordinates, its shape, and where
-product groups are. Then it opens a prepared post on GitHub that you send with
-your own GitHub account.
+Sharing never happens on its own unless you switch on automatic sharing. When
+you tap **Share this map**, the app shows the exact data first: the store's id,
+name and coordinates, its shape, and where product groups are.
 
-- The post is public and shows your GitHub name, like any GitHub issue.
 - Your shopping list is never included.
 - Product names are included only if they are common grocery words from the
   app's built-in list. Anything you typed freely, and everything from the
   toiletries and baby sections, stays on your device.
-- The community data stores a short fingerprint of your GitHub account, so that
-  each person counts once per store. It does not store your name.
+- Shared maps become part of the public community data in this repository.
+
+There are two ways a map can travel:
+
+**With your GitHub account.** The app opens a prepared post that you send
+yourself. It is public and shows your GitHub name, like any GitHub issue. The
+community data keeps a short fingerprint of your account, not your name, so
+that each person counts once per store.
+
+**With one tap, without an account** (where the app offers it). The map goes to
+a small relay run by the project on Cloudflare, which checks it and passes it
+on. The relay keeps nothing. It sees your IP address, as every web service
+does, and a random id your app made up, of which only a fingerprint is passed
+on so that each device counts once per store.
 
 To have a contribution removed, open an issue in this repository.

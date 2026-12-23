@@ -5,14 +5,17 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mergeContribution, parseContribution } from '../public/core/community.js';
 
-const { ISSUE_BODY = '', ISSUE_USER_ID = '', DATA_DIR = 'community/stores', GITHUB_OUTPUT } = process.env;
+const { ISSUE_BODY = '', ISSUE_USER_ID = '', RELAY_USER_ID = '', DATA_DIR = 'community/stores', GITHUB_OUTPUT } = process.env;
 const output = (key, value) => (GITHUB_OUTPUT ? appendFileSync(GITHUB_OUTPUT, `${key}=${value}\n`) : console.log(`${key}=${value}`));
 
 try {
   if (!/^\d+$/.test(ISSUE_USER_ID)) throw new Error('Missing contributor.');
   const c = parseContribution(ISSUE_BODY);
   // Contributors are counted by a short fingerprint so that nobody votes twice.
-  const who = createHash('sha256').update(`shopmap:${ISSUE_USER_ID}`).digest('hex').slice(0, 12);
+  // Issues filed by the relay speak for an anonymous device; everyone else speaks for themselves.
+  const relayed = RELAY_USER_ID && ISSUE_USER_ID === RELAY_USER_ID && c.who;
+  const who = relayed ? `d${c.who}` : createHash('sha256').update(`shopmap:${ISSUE_USER_ID}`).digest('hex').slice(0, 12);
+  delete c.who;
   const path = `${DATA_DIR}/${c.id}.json`;
   const file = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
   mkdirSync(DATA_DIR, { recursive: true });

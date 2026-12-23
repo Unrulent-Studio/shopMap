@@ -6,7 +6,6 @@ on:
 permissions:
   contents: write
   issues: write
-concurrency: community-data
 jobs:
   merge:
     if: startsWith(github.event.issue.title, 'Store map:')
@@ -17,19 +16,26 @@ jobs:
         with:
           node-version: 22
       - id: merge
-        run: node shopmap/tools/merge-contribution.mjs
+        # Issue text only ever travels through the environment, never the command line.
         env:
           ISSUE_BODY: ${{ github.event.issue.body }}
           ISSUE_USER_ID: ${{ github.event.issue.user.id }}
-      - if: steps.merge.outputs.ok == 'true'
+          RELAY_USER_ID: ${{ vars.RELAY_USER_ID }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add community/stores
-          git commit -m "Community map: $STORE" || exit 0
-          git push
-        env:
-          STORE: ${{ steps.merge.outputs.store }}
+          # Several maps can arrive at once: merge on top of the latest data and try again if someone was faster.
+          for attempt in 1 2 3 4 5 6; do
+            git fetch -q origin "$GITHUB_REF_NAME" && git reset -q --hard FETCH_HEAD
+            GITHUB_OUTPUT=result.txt node shopmap/tools/merge-contribution.mjs
+            grep -q '^ok=true$' result.txt || break
+            git add community/stores
+            git commit -q -m "Community map: $(sed -n 's/^store=//p' result.txt)" || break
+            git push -q origin "HEAD:$GITHUB_REF_NAME" && break
+            rm -f result.txt; sleep $((attempt * 3))
+          done
+          [ -f result.txt ] || printf 'ok=false\nmessage=The community data was busy. Please share again in a minute.\n' > result.txt
+          cat result.txt >> "$GITHUB_OUTPUT"
       - run: gh issue close "$NUMBER" --repo "$GITHUB_REPOSITORY" --comment "$MESSAGE"
         env:
           GH_TOKEN: ${{ github.token }}

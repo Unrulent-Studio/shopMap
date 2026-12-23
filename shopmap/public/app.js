@@ -1,10 +1,11 @@
 import { SECTIONS, sectionById } from './core/sections.js';
 import { parseList } from './core/parse.js';
 import { MAX_AISLES, MIN_AISLES, isConfirmed, learnFound, learnMoved, sectionSlot, slotLabel, trust } from './core/layout.js';
-import { contribution, isShareable, shareUrl } from './core/community.js';
+import { RELAY_URL, contribution, isShareable, shareUrl } from './core/community.js';
+import { chainOf } from './core/chains.js';
 import { planRoute } from './core/route.js';
 import { geocode, nearbyStores } from './core/places.js';
-import { addItems, chooseStore, connect, online, openItems, patchStore, pullCommunity, pullLists, pullStore, save, setDone, setSection, state, store, sync } from './state.js';
+import { addItems, chooseStore, connect, online, openItems, patchStore, pullCommunity, pullLists, pullStore, save, shareStore, setDone, setSection, state, store, sync } from './state.js';
 import { drawMap } from './map.js';
 
 const $ = (id) => document.getElementById(id);
@@ -182,7 +183,7 @@ function goView() {
     h('button', { class: 'quiet', onclick: () => findSheet(beginTrip) }, 'Change'));
   if (!p.stops.length && !p.unknown.length) {
     return [head, h('p', { class: 'empty' }, state.trip?.slots.length ? 'Everything is in the cart. Off to the checkout.' : 'Your list is empty.'),
-      h('button', { class: 'primary', onclick: () => { state.trip = null; save(); show('list'); } }, 'Finish')];
+      h('button', { class: 'primary', onclick: endTrip }, 'Finish')];
   }
   const [next, ...later] = p.stops;
   return [
@@ -198,7 +199,7 @@ function goView() {
     h('fieldset', { class: 'cold' }, h('legend', {}, 'Keep cold items for the end'),
       [['off', 'Ignore'], ['normal', 'Balanced'], ['strict', 'Always last']].map(([id, label]) => h('label', {},
         h('input', { type: 'radio', name: 'cold', value: id, checked: state.cold === id, onchange: () => { state.cold = id; save(); render(); } }), h('span', {}, label)))),
-    h('button', { class: 'quiet end', onclick: () => { state.trip = null; save(); show('list'); } }, 'End trip'),
+    h('button', { class: 'quiet end', onclick: endTrip }, 'End trip'),
   ];
 }
 
@@ -248,6 +249,13 @@ function movedSheet(item) {
     } }));
 }
 
+function endTrip() {
+  const layout = store();
+  const learned = state.trip?.slots.length && layout && isShareable(layout.id) && Object.keys(contribution(layout).sections).length;
+  state.trip = null; save(); show('list');
+  if (RELAY_URL && state.autoShare && state.community && learned) shareStore(layout).catch(() => {});
+}
+
 // ---------- Store ----------
 
 function storeView() {
@@ -262,7 +270,7 @@ function storeView() {
   return [
     h('header', { class: 'top' }, h('div', {}, h('h1', {}, layout.name), h('p', { class: 'sub' }, `${sure} of ${SECTIONS.length} sections confirmed by you${others ? `, ${others} more by other shoppers` : ''}`)),
       h('button', { class: 'quiet', onclick: () => findSheet(() => show('store')) }, 'Change')),
-    h('p', {}, 'Faded symbols are guesses from a typical store. Tap a spot to say what is really there. Shopping confirms the rest.'),
+    h('p', {}, `Faded symbols are guesses from a typical ${chainOf(layout.name)?.label || 'supermarket'}. Tap a spot to say what is really there. Shopping confirms the rest.`),
     drawMap(layout, { onSlot: slotSheet }),
     h('div', { class: 'settings' },
       h('div', {}, h('span', {}, 'Aisles'), h('div', { class: 'stepper' },
@@ -299,10 +307,15 @@ function shareSheet() {
   const layout = store();
   const data = contribution(layout);
   openSheet('Share this map',
-    h('p', {}, `Help the next shopper at ${layout.name}. Sharing opens a prepared post on GitHub, which you send with your GitHub account. The post is public.`),
+    h('p', {}, `Help the next shopper at ${layout.name}. ${RELAY_URL ? 'The map is added to the public community data. No account is needed.' : 'Sharing opens a prepared post on GitHub, which you send with your GitHub account. The post is public.'}`),
     h('p', {}, 'Only the data below is shared: the store, its shape and where things are. Your shopping list is never part of it.'),
     h('pre', {}, JSON.stringify(data, null, 1)),
-    h('a', { class: 'primary link', href: shareUrl(layout), target: '_blank', rel: 'noopener', onclick: closeSheet }, 'Continue on GitHub'));
+    RELAY_URL && h('button', { class: 'primary', onclick: async () => {
+      try { await shareStore(layout); closeSheet(); toast('Thank you! Your map is on its way.'); } catch (e) { toast(e.message); }
+    } }, 'Share now'),
+    RELAY_URL && h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: state.autoShare, onchange: (e) => { state.autoShare = e.target.checked; save(); } }),
+      h('span', {}, 'Share my confirmed spots automatically after each trip')),
+    h('a', { class: RELAY_URL ? 'quiet link' : 'primary link', href: shareUrl(layout), target: '_blank', rel: 'noopener', onclick: closeSheet }, RELAY_URL ? 'Share with my GitHub account instead' : 'Continue on GitHub'));
 }
 
 // ---------- Start ----------

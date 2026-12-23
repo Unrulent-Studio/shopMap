@@ -27,6 +27,12 @@ export async function geocode(text, fetcher = fetch) {
   return hit ? { lat: Number(hit.lat), lon: Number(hit.lon) } : null;
 }
 
+// "REWE" + "Müller oHG" -> "REWE Müller oHG": the chain decides the starting layout.
+function storeName({ name, brand }) {
+  if (!name || !brand) return name || brand || 'Supermarket';
+  return name.toLowerCase().includes(brand.toLowerCase()) ? name : `${brand} ${name}`;
+}
+
 export async function nearbyStores(pos, radius = 2000, fetcher = fetch) {
   const query = `[out:json][timeout:15];nwr(around:${radius},${pos.lat},${pos.lon})["shop"="supermarket"];out center tags;`;
   const res = await fetcher(OVERPASS, { method: 'POST', body: new URLSearchParams({ data: query }) });
@@ -36,7 +42,7 @@ export async function nearbyStores(pos, radius = 2000, fetcher = fetch) {
     const at = center || { lat, lon };
     return {
       id: `${type}-${id}`,
-      name: tags.name || tags.brand || 'Supermarket',
+      name: storeName(tags),
       address: [[tags['addr:street'], tags['addr:housenumber']].filter(Boolean).join(' '), tags['addr:city']].filter(Boolean).join(', '),
       lat: at.lat, lon: at.lon, metres: Math.round(metresBetween(pos, at)),
     };

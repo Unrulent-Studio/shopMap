@@ -7,6 +7,9 @@ import { classify, normalize, sectionById } from './sections.js';
 export const REPO = 'Unrulent-Studio/shopMap';
 export const DATA_URL = `https://raw.githubusercontent.com/${REPO}/main/community/stores/`;
 export const TITLE = 'Store map: ';
+// One-tap sharing without a GitHub account goes through a small relay (see relay/).
+// Empty means: not set up, share with a GitHub account instead.
+export const RELAY_URL = '';
 const FRESH_DAYS = 180;
 // Product names in these sections can say something about a person, so they are never shared.
 const PRIVATE_SECTIONS = new Set(['hygiene', 'baby']);
@@ -50,6 +53,8 @@ export function parseContribution(text) {
     for (const [key, slot] of Object.entries(clean[field])) if (parseSlot(slot).aisle > clean.aisles) delete clean[field][key];
   }
   if (!Object.keys(clean.sections).length && !Object.keys(clean.products).length) throw new Error('This map has no confirmed places yet.');
+  // Set by the relay for people who share without a GitHub account.
+  if (/^[0-9a-f]{12}$/.test(c.who)) clean.who = c.who;
   clean.name = clean.name.replace(/[^\p{L}\p{N} .,&'()+/-]/gu, '').trim().slice(0, 60) || 'Supermarket';
   return clean;
 }

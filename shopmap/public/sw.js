@@ -1,8 +1,8 @@
 // Supermarkets have terrible reception: serve the app from cache at once and
 // refresh the cache behind the scenes. The API and map services are never cached.
-const CACHE = 'shopmap-2';
+const CACHE = 'shopmap-3';
 const SHELL = ['./', 'app.js', 'map.js', 'state.js', 'style.css', 'icon.svg', 'manifest.webmanifest',
-  'core/sections.js', 'core/parse.js', 'core/layout.js', 'core/route.js', 'core/places.js', 'core/community.js'];
+  'core/sections.js', 'core/parse.js', 'core/layout.js', 'core/route.js', 'core/places.js', 'core/community.js', 'core/chains.js'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(

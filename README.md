@@ -60,7 +60,8 @@ JSON `{"items": ["milk", "bread"]}`).
 No supermarket chain we found publishes shelf positions, so the map is built by shoppers:
 
 1. **Other shoppers.** If someone has shared the store, you start with their map.
-2. **A typical layout** fills the gaps, clearly marked as "best guess".
+2. **The chain's typical store** fills the gaps: a Lidl starts smaller and
+   differently than a Kaufland. This is clearly marked as "best guess".
 3. **You.** Ticking an item where the app sent you confirms the spot. "Not here"
    and one tap on the map corrects it. On the Store tab you set the number of
    aisles and the entrance side.
@@ -68,8 +69,11 @@ No supermarket chain we found publishes shelf positions, so the map is built by 
    [`community/`](community/). Each person has one vote per product group; the
    place most people reported recently wins, so a rearranged store corrects itself.
 
-Sharing needs a GitHub account, because contributions arrive as GitHub issues
-that a workflow checks and merges. This keeps the project free of servers.
+There is one community dataset, and it lives in this repository as plain files.
+Maps reach it in two ways: as a GitHub issue you send with your own account, or
+with one tap through an optional [relay](relay/) for people without an account.
+A workflow checks and merges both. Every copy of the app, hosted or
+self-hosted, reads the same files.
 
 ## How the route is calculated
 

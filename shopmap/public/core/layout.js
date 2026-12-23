@@ -6,6 +6,7 @@
 // layout.sections holds only CONFIRMED positions; everything else falls back to
 // the typical-store template, so an unmapped store still gives a usable route.
 import { SECTIONS, sectionById, normalize } from './sections.js';
+import { chainOf } from './chains.js';
 
 export const PITCH = 4;   // metres between aisle centres
 export const DEPTH = 24;  // metres from front to back corridor
@@ -14,7 +15,7 @@ const ZONE_Y = { f: DEPTH / 6, m: DEPTH / 2, b: (DEPTH * 5) / 6 };
 const ZONE_LABEL = { f: 'front', m: 'middle', b: 'back' };
 
 export const newLayout = (id, name, extra = {}) => ({
-  id, name, aisles: 6, entrance: 'right', gap: false, sections: {}, products: {}, ...extra,
+  id, name, aisles: chainOf(name)?.aisles ?? 6, entrance: 'right', gap: false, sections: {}, products: {}, ...extra,
 });
 
 export function parseSlot(slot) {
@@ -49,7 +50,7 @@ export function endpoints(layout) {
 }
 
 function templateSlot(layout, sectionId) {
-  const [u, zone] = sectionById[sectionId].at;
+  const [u, zone] = chainOf(layout.name)?.at[sectionId] || sectionById[sectionId].at;
   const fromLeft = layout.entrance === 'left' ? u : 1 - u;
   const aisle = 1 + Math.round(fromLeft * (layout.aisles - 1));
   return zone === 'w' ? `w${aisle}` : `a${aisle}-${zone}`;

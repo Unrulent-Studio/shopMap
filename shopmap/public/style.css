@@ -96,3 +96,5 @@ dialog h2 { margin: 0; font-size: 1.25rem; } dialog > .secondary { width: 100%; 
 .wide { width: 100%; margin-top: 1rem; }
 .link { display: grid; place-items: center; text-decoration: none; border-radius: .5rem; }
 pre { background: var(--card); border: 1px solid var(--line); border-radius: .5rem; padding: .75rem; font-size: .8rem; max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.check { display: flex; gap: .75rem; align-items: center; margin: .75rem 0; }
+.quiet.link { padding: .75rem 0; }
