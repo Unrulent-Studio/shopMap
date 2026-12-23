@@ -13,7 +13,7 @@ try {
   const c = parseContribution(ISSUE_BODY);
   // Contributors are counted by a short fingerprint so that nobody votes twice.
   // Issues filed by the relay speak for an anonymous device; everyone else speaks for themselves.
-  const relayed = RELAY_USER_ID && ISSUE_USER_ID === RELAY_USER_ID && c.who;
+  const relayed = RELAY_USER_ID.trim() && ISSUE_USER_ID === RELAY_USER_ID.trim() && c.who;
   const who = relayed ? `d${c.who}` : createHash('sha256').update(`shopmap:${ISSUE_USER_ID}`).digest('hex').slice(0, 12);
   delete c.who;
   const path = `${DATA_DIR}/${c.id}.json`;
