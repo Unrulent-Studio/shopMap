@@ -2,16 +2,12 @@
 import { DEPTH, PITCH, allSlots, endpoints, parseSlot, trust, sectionsBySlot, slotLabel, slotPoint, walk } from './core/layout.js';
 import { sectionById } from './core/sections.js';
 
-const NS = 'http://www.w3.org/2000/svg';
-function s(tag, attrs = {}, ...children) {
-  const el = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs)) if (v !== undefined) el.setAttribute(k, v);
-  el.append(...children);
-  return el;
-}
+import { drawTileMap, s } from './tilemap.js';
+
 const WALL = 3.4, BOTTOM = 3;
 
 export function drawMap(layout, { plan = null, onSlot = null, icons = true } = {}) {
+  if (layout.tiles) return drawTileMap(layout, { plan, onSlot, icons });
   const width = (layout.aisles + 1) * PITCH;
   const height = DEPTH + WALL + BOTTOM;
   const Y = (y) => WALL + DEPTH - y;
@@ -30,7 +26,7 @@ export function drawMap(layout, { plan = null, onSlot = null, icons = true } = {
 
   const content = icons ? sectionsBySlot(layout) : {};
   for (const slot of allSlots(layout)) {
-    const { zone } = parseSlot(slot), { x, y } = slotPoint(slot);
+    const { zone } = parseSlot(slot), { x, y } = slotPoint(slot, layout);
     const h = zone === 'w' ? 2.8 : 5;
     const top = zone === 'w' ? 1.1 : Y(y) - h / 2;
     const ids = content[slot] || [];

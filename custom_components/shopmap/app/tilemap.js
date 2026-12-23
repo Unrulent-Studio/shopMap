@@ -1,0 +1,154 @@
+// Drawing and rearranging a store that is laid out on tiles (see core/tiles.js).
+import { sectionsBySlot, slotLabel, trust, walk } from './core/layout.js';
+import { MAX_SIDE, MIN_SIDE, addElement, changeElement, removeElement, resizeStore, tileSpots } from './core/tiles.js';
+import { sectionById } from './core/sections.js';
+
+const NS = 'http://www.w3.org/2000/svg';
+export function s(tag, attrs = {}, ...children) {
+  const el = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v !== undefined) el.setAttribute(k, v);
+  el.append(...children);
+  return el;
+}
+const NAME = { s: 'Shelf', a: 'Area', i: 'Entrance', o: 'Checkout' };
+const box = (cells) => {
+  const xs = cells.map((c) => c[0]), ys = cells.map((c) => c[1]);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x + 1, h: Math.max(...ys) - y + 1 };
+};
+const frame = (tiles, cls, label) => s('svg', { viewBox: `-0.5 -0.5 ${tiles.w + 1} ${tiles.h + 1}`, class: cls, role: 'group', 'aria-label': label },
+  s('rect', { class: 'floor', x: -0.5, y: -0.5, width: tiles.w + 1, height: tiles.h + 1, rx: 0.4 }));
+const doors = (tiles) => tiles.els.filter((e) => e.t === 'i' || e.t === 'o').map((e) => s('g', {},
+  s('rect', { class: `door-tile ${e.t}`, x: e.x + 0.06, y: e.y + 0.06, width: e.w - 0.12, height: e.h - 0.12, rx: 0.15 }),
+  s('text', { class: 'door', x: e.x + e.w / 2, y: e.y + e.h / 2 + 0.14 }, e.t === 'i' ? 'In' : 'Out')));
+
+export function drawTileMap(layout, { plan = null, onSlot = null, icons = true } = {}) {
+  const { tiles } = layout;
+  const svg = frame(tiles, 'map tiles', `Map of ${layout.name}`);
+  svg.append(...doors(tiles));
+  const content = icons ? sectionsBySlot(layout) : {};
+  const numbered = new Set();
+  for (const [slot, { el, cells }] of tileSpots(tiles)) {
+    const b = box(cells), ids = content[slot] || [];
+    const g = s('g', { class: `spot block${onSlot ? ' tappable' : ''}` });
+    g.append(s('rect', { x: b.x + 0.06, y: b.y + 0.06, width: b.w - 0.12, height: b.h - 0.12, rx: 0.15 }));
+    ids.slice(0, cells.length).forEach((id, i) => {
+      const more = i === cells.length - 1 && ids.length > cells.length;
+      g.append(s('text', { class: `icon${trust(layout, id) ? '' : ' guess'}`, x: cells[i][0] + 0.5, y: cells[i][1] + 0.72 }, more ? '…' : sectionById[id].icon));
+    });
+    if (onSlot) {
+      g.setAttribute('role', 'button');
+      g.setAttribute('tabindex', '0');
+      g.setAttribute('aria-label', `${slotLabel(slot, layout)}${ids.length ? `: ${ids.map((id) => sectionById[id].label).join(', ')}` : ''}`);
+      g.addEventListener('click', () => onSlot(slot));
+      g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSlot(slot); } });
+    }
+    svg.append(g);
+    if (!numbered.has(el)) { numbered.add(el); svg.append(s('text', { class: 'aisle-no', x: el.x + 0.2, y: el.y + 0.36 }, String(el.n))); }
+  }
+  if (plan) {
+    const at = (p) => `${p.x + 0.5},${p.y + 0.5}`;
+    const points = [plan.begin, ...plan.stops.map((p) => p.point), plan.checkout];
+    for (let i = points.length - 1; i > 0; i--) {
+      svg.append(s('polyline', { class: i === 1 ? 'leg next' : 'leg', points: walk(layout, points[i - 1], points[i]).map(at).join(' ') }));
+    }
+    svg.append(s('circle', { class: 'you', cx: plan.begin.x + 0.5, cy: plan.begin.y + 0.5, r: 0.28 }));
+    plan.stops.map((stop, i) => [stop, i]).reverse().forEach(([stop, i]) => {
+      const { x, y } = stop.point.pin;
+      svg.append(s('g', { class: `pin${i === 0 ? ' next' : ''}${stop.cold === 1 ? ' frozen' : ''}` },
+        s('circle', { cx: x + 0.5, cy: y + 0.5, r: 0.44 }), s('text', { x: x + 0.5, y: y + 0.68 }, String(i + 1))));
+    });
+  }
+  return svg;
+}
+
+/**
+ * The editor: drag an element to move it, drag the round handle to stretch it.
+ * Returns { node, value() }. Everything snaps to tiles and nothing may overlap.
+ */
+export function tileEditor(start) {
+  let tiles = start, selected = -1, drag = null;
+  const node = document.createElement('div');
+  node.className = 'editor';
+  const button = (label, onclick, disabled = false) => {
+    const b = document.createElement('button');
+    Object.assign(b, { type: 'button', className: 'secondary', textContent: label, onclick, disabled });
+    return b;
+  };
+  const note = document.createElement('p');
+  note.className = 'sub';
+  note.setAttribute('aria-live', 'polite');
+  const say = (text) => { note.textContent = text; };
+  // Apply a change if it fits; otherwise say why nothing happened.
+  const attempt = (next, problem) => { if (next) { tiles = next; say(''); } else say(problem); render(); };
+  const has = (t) => tiles.els.some((e) => e.t === t);
+
+  let svg;
+  function draw() {
+    const fresh = frame(tiles, 'map tiles editing', 'Store map, being rearranged');
+    for (let x = 0; x <= tiles.w; x++) fresh.append(s('line', { class: 'grid', x1: x, y1: 0, x2: x, y2: tiles.h }));
+    for (let y = 0; y <= tiles.h; y++) fresh.append(s('line', { class: 'grid', x1: 0, y1: y, x2: tiles.w, y2: y }));
+    tiles.els.forEach((e, i) => {
+      fresh.append(s('rect', { class: `piece ${e.t}${i === selected ? ' selected' : ''}`, x: e.x + 0.06, y: e.y + 0.06, width: e.w - 0.12, height: e.h - 0.12, rx: 0.15 }),
+        s('text', { class: 'piece-name', x: e.x + e.w / 2, y: e.y + e.h / 2 + 0.16 }, e.n ? String(e.n) : e.t === 'i' ? 'In' : 'Out'));
+    });
+    const sel = tiles.els[selected];
+    if (sel) fresh.append(s('circle', { class: 'handle', cx: sel.x + sel.w, cy: sel.y + sel.h, r: 0.42 }));
+    if (svg) { svg.replaceChildren(...fresh.childNodes); svg.setAttribute('viewBox', fresh.getAttribute('viewBox')); } else { svg = fresh; listen(); }
+  }
+  const tileAt = (e) => {
+    const r = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal;
+    const scale = Math.max(vb.width / r.width, vb.height / r.height);   // the drawing is fitted and centred
+    return { x: vb.x + vb.width / 2 + (e.clientX - r.left - r.width / 2) * scale, y: vb.y + vb.height / 2 + (e.clientY - r.top - r.height / 2) * scale };
+  };
+  function listen() {
+    svg.addEventListener('pointerdown', (e) => {
+      const p = tileAt(e), sel = tiles.els[selected];
+      const onHandle = sel && Math.hypot(p.x - sel.x - sel.w, p.y - sel.y - sel.h) < 0.9;
+      const hit = onHandle ? selected : tiles.els.findIndex((el) => p.x >= el.x && p.x < el.x + el.w && p.y >= el.y && p.y < el.y + el.h);
+      selected = hit;
+      drag = hit < 0 ? null : { from: p, was: { ...tiles.els[hit] }, stretch: onHandle };
+      if (drag) svg.setPointerCapture(e.pointerId);
+      say('');
+      render();
+    });
+    svg.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const p = tileAt(e), dx = Math.round(p.x - drag.from.x), dy = Math.round(p.y - drag.from.y), { was } = drag;
+      const tries = drag.stretch
+        ? [{ w: Math.max(1, was.w + dx), h: Math.max(1, was.h + dy) }, { w: Math.max(1, was.w + dx) }, { h: Math.max(1, was.h + dy) }]
+        : [{ x: was.x + dx, y: was.y + dy }, { x: was.x + dx }, { y: was.y + dy }];
+      for (const change of tries) {
+        const next = changeElement(tiles, selected, { ...was, ...change });
+        if (next) { tiles = next; draw(); break; }
+      }
+    });
+    const stop = () => { if (drag) { drag = null; render(); } };
+    svg.addEventListener('pointerup', stop);
+    svg.addEventListener('pointercancel', stop);
+  }
+
+  const bar = document.createElement('div');
+  bar.className = 'tools';
+  function render() {
+    draw();
+    const sel = tiles.els[selected];
+    const size = (dw, dh) => attempt(resizeStore(tiles, tiles.w + dw, tiles.h + dh), 'Move the shelves away from that edge first.');
+    const title = document.createElement('p');
+    title.textContent = sel ? `${NAME[sel.t]}${sel.n ? ` ${sel.n}` : ''} selected. Drag it to move it; drag the round handle to stretch it.` : 'Tap a shelf, an area, the entrance or the checkout.';
+    bar.replaceChildren(title,
+      ...(sel ? [
+        button('Turn', () => attempt(changeElement(tiles, selected, { w: sel.h, h: sel.w }), 'There is no room to turn it here. Move it first.')),
+        sel.t === 's' && Math.max(sel.w, sel.h) >= 3 && button(sel.gap ? 'Close the passage' : 'Passage in the middle', () => attempt(changeElement(tiles, selected, { gap: !sel.gap }))),
+        button('Remove', () => { tiles = removeElement(tiles, selected); selected = -1; render(); }),
+      ] : []).filter(Boolean),
+      button('Add a shelf', () => { const n = addElement(tiles, 's'); attempt(n, 'There is no free place left. Make the store bigger first.'); if (n) { selected = n.els.length - 1; render(); } }),
+      button('Add an area', () => { const n = addElement(tiles, 'a'); attempt(n, 'There is no free place left. Make the store bigger first.'); if (n) { selected = n.els.length - 1; render(); } }),
+      ...['i', 'o'].filter((t) => !has(t)).map((t) => button(`Add the ${NAME[t].toLowerCase()}`, () => attempt(addElement(tiles, t), 'There is no free place left.'))),
+      button('Wider', () => size(1, 0), tiles.w >= MAX_SIDE), button('Narrower', () => size(-1, 0), tiles.w <= MIN_SIDE),
+      button('Deeper', () => size(0, 1), tiles.h >= MAX_SIDE), button('Shallower', () => size(0, -1), tiles.h <= MIN_SIDE));
+    if (!node.contains(svg)) node.replaceChildren(svg, note, bar);
+  }
+  render();
+  return { node, value: () => tiles };
+}

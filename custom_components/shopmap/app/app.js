@@ -7,6 +7,8 @@ import { planRoute } from './core/route.js';
 import { nearbyStores, searchStores } from './core/places.js';
 import { addItems, chooseStore, connect, linkStore, online, openItems, patchStore, pullCommunity, pullLists, pullStore, save, shareStore, setDone, setSection, state, store, sync } from './state.js';
 import { drawMap } from './map.js';
+import { tileEditor } from './tilemap.js';
+import { fromAisles } from './core/tiles.js';
 
 const $ = (id) => document.getElementById(id);
 function h(tag, props = {}, ...children) {
@@ -192,14 +194,14 @@ function goView() {
   return [
     head,
     next && h('section', { class: `tag${next.cold === 1 ? ' frozen' : ''}` },
-      h('p', { class: 'where' }, slotLabel(next.slot), !next.sure && h('span', { class: 'guess' }, next.trust ? 'from other shoppers' : 'best guess')),
-      next.also.length > 0 && h('p', { class: 'sub' }, `Also try: ${next.also.map(slotLabel).join('; ')}`),
+      h('p', { class: 'where' }, slotLabel(next.slot, layout), !next.sure && h('span', { class: 'guess' }, next.trust ? 'from other shoppers' : 'best guess')),
+      next.also.length > 0 && h('p', { class: 'sub' }, `Also try: ${next.also.map((s) => slotLabel(s, layout)).join('; ')}`),
       h('ul', {}, next.items.map((i) => stopItem(i, next)))),
     drawMap(layout, { plan: p, icons: false }),
     p.unknown.length > 0 && h('section', { class: 'unknowns' }, h('h2', {}, 'Location unknown'),
       h('ul', {}, p.unknown.map((i) => stopItem(i, null)))),
     later.length > 0 && h('section', {}, h('h2', {}, 'After that'), h('ol', { class: 'later', start: 2 }, later.map((stop) =>
-      h('li', {}, h('span', { class: 'spot-name' }, slotLabel(stop.slot)), h('ul', {}, stop.items.map((i) => stopItem(i, stop))))))),
+      h('li', {}, h('span', { class: 'spot-name' }, slotLabel(stop.slot, layout)), h('ul', {}, stop.items.map((i) => stopItem(i, stop))))))),
     h('fieldset', { class: 'cold' }, h('legend', {}, 'Keep cold items for the end'),
       [['off', 'Ignore'], ['normal', 'Balanced'], ['strict', 'Always last']].map(([id, label]) => h('label', {},
         h('input', { type: 'radio', name: 'cold', value: id, checked: state.cold === id, onchange: () => { state.cold = id; save(); render(); } }), h('span', {}, label)))),
@@ -255,15 +257,31 @@ function movedSheet(item) {
 
 function endTrip() {
   const layout = store();
-  const learned = state.trip?.slots.length && layout && isShareable(layout.id) && Object.keys(contribution(layout).sections).length;
+  const learned = state.trip?.slots.length && layout && !layout.tiles && isShareable(layout.id) && Object.keys(contribution(layout).sections).length;
   state.trip = null; save(); show('list');
   if (RELAY_URL && state.autoShare && state.community && learned) shareStore(layout).catch(() => {});
 }
 
 // ---------- Store ----------
 
+let editor = null;   // the open "rearrange" screen, kept so a redraw does not lose work in progress
+
+function editView(layout) {
+  editor ??= tileEditor(layout.tiles || fromAisles(layout));
+  const leave = (patch) => { editor = null; if (patch) { state.custom[layout.id] = true; patchStore(patch); } render(); };
+  return [
+    h('header', { class: 'top' }, h('div', {}, h('h1', {}, 'Rearrange'), h('p', { class: 'sub' }, layout.name)),
+      h('button', { class: 'quiet', onclick: () => leave() }, 'Cancel')),
+    h('p', {}, 'Make the map look like the store. One tile is about two big steps. What you already placed on a shelf stays on it.'),
+    editor.node,
+    h('button', { class: 'primary', onclick: () => leave({ tiles: editor.value() }) }, 'Done'),
+    layout.tiles && h('button', { class: 'quiet end', onclick: () => leave({ tiles: null }) }, 'Go back to the simple aisle map'),
+  ];
+}
+
 function storeView() {
   const layout = store();
+  if (layout && editor) return editView(layout);
   if (!layout) {
     return [h('header', { class: 'top' }, h('h1', {}, 'Store')), h('p', { class: 'empty' }, 'Choose a supermarket to see and correct its map.'),
       h('button', { class: 'primary', onclick: () => findSheet(() => show('store')) }, 'Choose supermarket')];
@@ -277,20 +295,22 @@ function storeView() {
       h('button', { class: 'quiet', onclick: () => findSheet(() => show('store')) }, 'Change')),
     h('p', {}, `Faded symbols are guesses from a typical ${chainOf(layout.name)?.label || 'supermarket'}. Tap a spot to say what is really there. Shopping confirms the rest.`),
     drawMap(layout, { onSlot: slotSheet }),
-    h('div', { class: 'settings' },
+    h('button', { class: 'secondary wide', onclick: () => { editor = tileEditor(layout.tiles || fromAisles(layout)); render(); } }, 'Rearrange the map'),
+    h('div', { class: 'settings' }, layout.tiles ? [] : [
       h('div', {}, h('span', {}, 'Aisles'), h('div', { class: 'stepper' },
         h('button', { 'aria-label': 'Fewer aisles', disabled: layout.aisles <= MIN_AISLES, onclick: () => edit({ aisles: layout.aisles - 1 }) }, '−'),
         h('output', {}, String(layout.aisles)),
         h('button', { 'aria-label': 'More aisles', disabled: layout.aisles >= MAX_AISLES, onclick: () => edit({ aisles: layout.aisles + 1 }) }, '+'))),
       h('div', {}, h('span', {}, 'Entrance'), h('button', { class: 'secondary', onclick: () => edit({ entrance: layout.entrance === 'left' ? 'right' : 'left' }) }, layout.entrance === 'left' ? 'Left side' : 'Right side')),
       h('div', {}, h('span', {}, 'Checkout'), h('button', { class: 'secondary', onclick: () => edit({ checkout: layout.checkout === 'same' ? 'opposite' : 'same' }) }, layout.checkout === 'same' ? 'Next to the entrance' : 'Opposite side')),
-      h('label', {}, h('span', {}, 'Cross-aisle halfway'), h('input', { type: 'checkbox', checked: layout.gap, onchange: (e) => edit({ gap: e.target.checked }) })),
+      h('label', {}, h('span', {}, 'Cross-aisle halfway'), h('input', { type: 'checkbox', checked: layout.gap, onchange: (e) => edit({ gap: e.target.checked }) }))],
       h('label', {}, h('span', {}, 'Use maps from other shoppers'), h('input', { type: 'checkbox', checked: state.community, onchange: (e) => {
         state.community = e.target.checked; save(); render();
         if (state.community) pullCommunity().then(render, () => {});
       } }))),
     hidden.length > 0 && h('p', { class: 'sub' }, `Not on the map yet: ${hidden.map((s) => s.label).join(', ')}. Tap a spot to place them.`),
-    isShareable(layout.id)
+    layout.tiles ? h('p', { class: 'sub' }, 'Rearranged maps cannot be shared with other shoppers yet. That is being built.')
+    : isShareable(layout.id)
       ? [h('button', { class: 'secondary wide', disabled: sure === 0, onclick: shareSheet }, 'Share this map'),
         sure === 0 && h('p', { class: 'sub' }, 'Confirm at least one spot first: tap it on the map, or tick items while you shop.')]
       : [h('p', { class: 'sub' }, 'This store was added by name. To share its map with other shoppers, match it to the real store. Everything you set up is kept.'),
@@ -320,7 +340,7 @@ function slotSheet(slot) {
     }
     patchStore({ sections }); closeSheet(); render();
   }
-  openSheet(slotLabel(slot), h('p', {}, 'What is here? Tap a guess once to confirm it, twice to remove it. A section can be in up to three spots.'),
+  openSheet(slotLabel(slot, layout), h('p', {}, 'What is here? Tap a guess once to confirm it, twice to remove it. A section can be in up to three spots.'),
     h('div', { class: 'choices' }, SECTIONS.slice().sort((a, b) => (now.get(a.id) === 'no') - (now.get(b.id) === 'no')).map((s) => {
       const b = h('button', { onclick: () => { now.set(s.id, now.get(s.id) === 'yes' ? 'no' : 'yes'); paint(b, s); } });
       paint(b, s);

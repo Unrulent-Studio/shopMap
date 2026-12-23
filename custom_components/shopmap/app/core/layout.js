@@ -7,6 +7,7 @@
 // the typical-store template, so an unmapped store still gives a usable route.
 import { SECTIONS, sectionById, normalize } from './sections.js';
 import { chainOf } from './chains.js';
+import { cleanTiles, tileDistance, tileEndpoints, tilePath, tileSpots } from './tiles.js';
 
 export const PITCH = 4;   // metres between aisle centres
 export const DEPTH = 24;  // metres from front to back corridor
@@ -24,27 +25,39 @@ export function parseSlot(slot) {
 }
 
 export function isValidSlot(layout, slot) {
+  if (layout.tiles) return tileSpots(layout.tiles).has(slot);
   const p = parseSlot(slot);
   return !!p && p.aisle >= 1 && p.aisle <= layout.aisles;
 }
 
 export function allSlots(layout) {
+  if (layout.tiles) return [...tileSpots(layout.tiles).keys()];
   const out = [];
   for (let k = 1; k <= layout.aisles; k++) out.push(`a${k}-f`, `a${k}-m`, `a${k}-b`, `w${k}`);
   return out;
 }
 
-export function slotLabel(slot) {
+export function slotLabel(slot, layout) {
   const { aisle, zone } = parseSlot(slot);
+  if (layout?.tiles) {
+    const long = zone !== 'w' && tileSpots(layout.tiles).has(`a${aisle}-m`) && tileSpots(layout.tiles).has(`a${aisle}-f`);
+    return zone === 'w' ? `Area ${aisle}` : `Shelf ${aisle}${long || zone !== 'm' ? `, ${ZONE_LABEL[zone]}` : ''}`;
+  }
   return zone === 'w' ? `Back wall, end of aisle ${aisle}` : `Aisle ${aisle}, ${ZONE_LABEL[zone]}`;
 }
 
-export function slotPoint(slot) {
+/** Where you stand for a spot. On a tile map the point also carries pin: the middle of the spot itself. */
+export function slotPoint(slot, layout) {
+  if (layout?.tiles) {
+    const { stand, pin } = tileSpots(layout.tiles).get(slot);
+    return { ...stand, pin };
+  }
   const { aisle, zone } = parseSlot(slot);
   return { x: aisle * PITCH, y: zone === 'w' ? DEPTH : ZONE_Y[zone] };
 }
 
 export function endpoints(layout) {
+  if (layout.tiles) return tileEndpoints(layout.tiles);
   const door = (k) => ({ x: k * PITCH, y: 0 });
   const n = layout.aisles, left = layout.entrance === 'left';
   // Some stores have the checkouts right beside the entrance instead of across the store.
@@ -83,7 +96,9 @@ export function trust(layout, sectionId) {
 /** Every spot a section is at. Empty when the shopper said the guess was wrong and the real place is not known yet. */
 export function sectionSlots(layout, sectionId) {
   const t = trust(layout, sectionId);
-  return t === 2 ? ownSlots(layout, sectionId) : [t === 1 ? layout.shared.sections[sectionId] : templateSlot(layout, sectionId)];
+  if (t === 2) return ownSlots(layout, sectionId);
+  // On a rearranged map a guess can point at a shelf that is no longer there.
+  return [t === 1 ? layout.shared.sections[sectionId] : templateSlot(layout, sectionId)].filter((s) => isValidSlot(layout, s));
 }
 export const sectionSlot = (layout, sectionId) => sectionSlots(layout, sectionId)[0] ?? null;
 
@@ -108,6 +123,7 @@ export function sectionsBySlot(layout) {
 
 /** Walkable polyline between two points: along aisles, across via a corridor. */
 export function walk(layout, a, b) {
+  if (layout.tiles) return tilePath(layout.tiles, a, b);
   if (a.x === b.x) return [a, b];
   const corridors = layout.gap ? [0, DEPTH / 2, DEPTH] : [0, DEPTH];
   const detour = (y) => Math.abs(a.y - y) + Math.abs(b.y - y);
@@ -116,6 +132,7 @@ export function walk(layout, a, b) {
 }
 
 export function distance(layout, a, b) {
+  if (layout.tiles) return tileDistance(layout.tiles, a, b);
   const p = walk(layout, a, b);
   let d = 0;
   for (let i = 1; i < p.length; i++) d += Math.abs(p[i].x - p[i - 1].x) + Math.abs(p[i].y - p[i - 1].y);
@@ -147,6 +164,8 @@ export function applyPatch(layout, patch) {
   if (patch.entrance === 'left' || patch.entrance === 'right') next.entrance = patch.entrance;
   if (typeof patch.gap === 'boolean') next.gap = patch.gap;
   if (patch.checkout === 'same' || patch.checkout === 'opposite') next.checkout = patch.checkout;
+  if (patch.tiles === null) delete next.tiles;
+  else if (patch.tiles !== undefined && cleanTiles(patch.tiles)) next.tiles = cleanTiles(patch.tiles);
   if (Number.isFinite(patch.lat) && Number.isFinite(patch.lon)) { next.lat = patch.lat; next.lon = patch.lon; }
   for (const field of ['sections', 'products']) {
     for (const [key, slot] of Object.entries(patch[field] || {})) {

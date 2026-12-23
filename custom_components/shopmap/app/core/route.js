@@ -5,7 +5,7 @@
 // load is the summed coldness of what has been picked so far. That depends only
 // on WHICH stops were visited, not their order, so the Held-Karp dynamic
 // programme still finds the true optimum. Big lists fall back to local search.
-import { distance, endpoints, locate, slotPoint } from './layout.js';
+import { distance, endpoints, isValidSlot, locate, slotPoint } from './layout.js';
 import { sectionById } from './sections.js';
 
 export const COLD_LEVELS = { off: 0, normal: 1, strict: 25 };
@@ -132,7 +132,7 @@ export function planRoute(layout, items, { cold = 'normal', from = null, load = 
   for (const item of items) {
     const { slot, sure, trust, also = [] } = locate(layout, item);
     if (!slot) { unknown.push(item); continue; }
-    if (!bySlot.has(slot)) bySlot.set(slot, { slot, items: [], also: [], sure: true, trust: 2, cold: 0, point: slotPoint(slot) });
+    if (!bySlot.has(slot)) bySlot.set(slot, { slot, items: [], also: [], sure: true, trust: 2, cold: 0, point: slotPoint(slot, layout) });
     const stop = bySlot.get(slot);
     stop.items.push(item);
     for (const s of also) if (!stop.also.includes(s)) stop.also.push(s);
@@ -142,7 +142,7 @@ export function planRoute(layout, items, { cold = 'normal', from = null, load = 
   }
   for (const stop of bySlot.values()) stop.items.sort((a, b) => itemCold(a) - itemCold(b));
   const ends = endpoints(layout);
-  const begin = from ? slotPoint(from) : ends.entrance;
+  const begin = from && isValidSlot(layout, from) ? slotPoint(from, layout) : ends.entrance;
   // Still standing at a spot with open items: finish it before walking on.
   const here = from && bySlot.get(from);
   if (here) bySlot.delete(from);

@@ -85,6 +85,14 @@ with one tap through an optional [relay](relay/) for people without an account.
 A workflow checks and merges both. Every copy of the app, hosted or
 self-hosted, reads the same files.
 
+### Stores that are not a row of aisles
+
+On the Store tab, **Rearrange the map** turns the map into tiles. Shelves, areas
+(a counter, the bakery, the produce corner), the entrance and the checkout can be
+dragged, stretched, turned, added and removed, and the route then follows the
+real walkways. Everything already placed on a shelf stays on it. Rearranged maps
+cannot be shared with other shoppers yet.
+
 ## How the route is calculated
 
 Items become stops, and distances follow aisles and corridors. The route minimises

@@ -189,7 +189,7 @@ export async function pullCommunity() {
   save();
   const mine = state.stores[id];
   const differs = Object.keys(shape).some((k) => mine[k] !== shape[k]);
-  if (!state.custom[id] && differs && state.storeId === id) patchStore(shape);
+  if (!state.custom[id] && !mine.tiles && differs && state.storeId === id) patchStore(shape);
   return true;
 }
 
