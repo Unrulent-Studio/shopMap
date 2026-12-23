@@ -1,0 +1,25 @@
+{
+ "id": "node-1",
+ "votes": {
+  "sections": {
+   "dairy": {
+    "w1": {
+     "u": [
+      "dbd9b0e02afda"
+     ],
+     "t": "2026-12-23"
+    }
+   }
+  },
+  "products": {}
+ },
+ "name": "shopMap relay test",
+ "aisles": 6,
+ "entrance": "left",
+ "gap": false,
+ "updated": "2026-12-23",
+ "sections": {
+  "dairy": "w1"
+ },
+ "products": {}
+}
