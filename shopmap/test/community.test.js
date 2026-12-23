@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { applyPatch, locate, newLayout } from '../public/core/layout.js';
+import { contribution, fromCommunity, mergeContribution, parseContribution, shareUrl } from '../public/core/community.js';
+import { planRoute } from '../public/core/route.js';
+
+const mine = () => applyPatch(newLayout('node-42', 'Markt <b>Süd</b>', { lat: 50.123456789, lon: 8.5 }), {
+  aisles: 5, sections: { dairy: 'w2', bread: 'a1-b' },
+  products: { feta: 'a4-f', 'my secret medicine': 'a1-f', tampons: 'a2-m', kondome: 'a2-m' },
+});
+
+test('only dictionary words and non-personal sections leave the device', () => {
+  const c = contribution(mine());
+  assert.deepEqual(c.products, { feta: 'a4-f' });
+  assert.deepEqual(c.sections, { dairy: 'w2', bread: 'a1-b' });
+  assert.equal(c.lat, 50.12346);
+});
+
+test('a shared map survives the trip through a GitHub issue', () => {
+  const body = new URL(shareUrl(mine())).searchParams.get('body');
+  const c = parseContribution(body);
+  assert.equal(c.id, 'node-42');
+  assert.equal(c.name, 'Markt bSüd/b');
+  assert.deepEqual(c.sections, { dairy: 'w2', bread: 'a1-b' });
+});
+
+test('bad contributions are refused', () => {
+  const wrap = (o) => `\`\`\`json\n${JSON.stringify(o)}\n\`\`\``;
+  assert.throws(() => parseContribution('hello'), /Share button/);
+  assert.throws(() => parseContribution(wrap({ v: 1, id: '../../etc/passwd', sections: { dairy: 'w1' } })), /store id/);
+  assert.throws(() => parseContribution(wrap({ v: 1, id: 'own-abc', sections: { dairy: 'w1' } })), /store id/);
+  assert.throws(() => parseContribution(wrap({ v: 1, id: 'node-1', sections: { bogus: 'w1', dairy: 'w99' } })), /no confirmed/);
+  const c = parseContribution(wrap({ v: 1, id: 'node-1', sections: { dairy: 'w1' }, products: { 'free text': 'a1-f', tampons: 'a1-f' }, evil: 1 }));
+  assert.deepEqual(c.products, {});
+  assert.equal(c.evil, undefined);
+});
+
+test('majority wins, one vote per person, and recent reports beat old ones', () => {
+  const c = (slot) => ({ id: 'node-1', name: 'X', aisles: 6, entrance: 'left', gap: false, sections: { dairy: slot }, products: {} });
+  let f = mergeContribution(null, c('w1'), 'a', '2026-01-01');
+  f = mergeContribution(f, c('w1'), 'b', '2026-01-02');
+  f = mergeContribution(f, c('w3'), 'c', '2026-01-03');
+  assert.equal(f.sections.dairy, 'w1');
+  f = mergeContribution(f, c('w3'), 'c', '2026-01-04');          // voting twice does not count twice
+  assert.equal(f.sections.dairy, 'w1');
+  f = mergeContribution(f, c('w3'), 'a', '2026-01-05');          // changing your mind moves your vote
+  assert.equal(f.sections.dairy, 'w3');
+  assert.deepEqual(f.votes.sections.dairy.w1.u, ['b']);
+  f = mergeContribution(f, c('w5'), 'd', '2027-06-01');          // store was rearranged long after
+  assert.equal(f.sections.dairy, 'w5');
+});
+
+test('community data ranks between your own knowledge and the guess', () => {
+  const milk = { name: 'Milch', section: 'dairy' };
+  const layout = { ...newLayout('node-1', 'X'), shared: fromCommunity({ sections: { dairy: 'w1', junk: 'w1' }, products: { milch: 'a2-f' } }) };
+  assert.deepEqual(locate(layout, milk), { slot: 'a2-f', sure: false, trust: 1 });
+  assert.equal(planRoute(layout, [milk]).stops[0].trust, 1);
+  const confirmed = applyPatch(layout, { sections: { dairy: 'w4' } });
+  assert.deepEqual(locate(confirmed, milk), { slot: 'w4', sure: true, trust: 2 });
+  assert.equal(locate(newLayout('node-1', 'X'), milk).trust, 0);
+});
+
+test('the merge tool writes a store file and never fails the workflow', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'shopmap-c-'));
+  const tool = fileURLToPath(new URL('../tools/merge-contribution.mjs', import.meta.url));
+  const run = (body, user = '987654321') => execFileSync('node', [tool], { env: { PATH: process.env.PATH, ISSUE_BODY: body, ISSUE_USER_ID: user, DATA_DIR: dir }, encoding: 'utf8' });
+  try {
+    const body = new URL(shareUrl(mine())).searchParams.get('body');
+    assert.match(run(body), /ok=true\nstore=node-42\n/);
+    run(body, '456');
+    const file = JSON.parse(readFileSync(join(dir, 'node-42.json'), 'utf8'));
+    assert.equal(file.sections.dairy, 'w2');
+    assert.equal(file.votes.sections.dairy.w2.u.length, 2);
+    assert.ok(!JSON.stringify(file).includes('987654321'));
+    assert.match(run('$(rm -rf /) `x`'), /ok=false\nmessage=No map data/);
+  } finally { rmSync(dir, { recursive: true }); }
+});

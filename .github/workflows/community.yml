@@ -1,0 +1,37 @@
+name: Community layout
+# Turns a "Store map: ..." issue sent from the app into community data.
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: write
+  issues: write
+concurrency: community-data
+jobs:
+  merge:
+    if: startsWith(github.event.issue.title, 'Store map:')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: merge
+        run: node shopmap/tools/merge-contribution.mjs
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_USER_ID: ${{ github.event.issue.user.id }}
+      - if: steps.merge.outputs.ok == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add community/stores
+          git commit -m "Community map: $STORE" || exit 0
+          git push
+        env:
+          STORE: ${{ steps.merge.outputs.store }}
+      - run: gh issue close "$NUMBER" --repo "$GITHUB_REPOSITORY" --comment "$MESSAGE"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+          MESSAGE: ${{ steps.merge.outputs.message }}

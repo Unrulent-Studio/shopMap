@@ -1,9 +1,10 @@
 import { SECTIONS, sectionById } from './core/sections.js';
 import { parseList } from './core/parse.js';
-import { MAX_AISLES, MIN_AISLES, isConfirmed, learnFound, learnMoved, sectionSlot, slotLabel } from './core/layout.js';
+import { MAX_AISLES, MIN_AISLES, isConfirmed, learnFound, learnMoved, sectionSlot, slotLabel, trust } from './core/layout.js';
+import { contribution, isShareable, shareUrl } from './core/community.js';
 import { planRoute } from './core/route.js';
 import { geocode, nearbyStores } from './core/places.js';
-import { addItems, chooseStore, connect, online, openItems, patchStore, pullLists, pullStore, save, setDone, setSection, state, store, sync } from './state.js';
+import { addItems, chooseStore, connect, online, openItems, patchStore, pullCommunity, pullLists, pullStore, save, setDone, setSection, state, store, sync } from './state.js';
 import { drawMap } from './map.js';
 
 const $ = (id) => document.getElementById(id);
@@ -127,7 +128,7 @@ function startRoute() {
 function beginTrip() {
   state.trip = openItems().length ? { from: null, load: 0, slots: [] } : null;
   save(); show('go');
-  pullStore().then(() => tab === 'go' && render()).catch(() => {});
+  Promise.allSettled([pullStore(), pullCommunity()]).then(() => tab === 'go' && !$('sheet').open && render());
 }
 
 function findSheet(then) {
@@ -187,7 +188,7 @@ function goView() {
   return [
     head,
     next && h('section', { class: `tag${next.cold === 1 ? ' frozen' : ''}` },
-      h('p', { class: 'where' }, slotLabel(next.slot), !next.sure && h('span', { class: 'guess' }, 'best guess')),
+      h('p', { class: 'where' }, slotLabel(next.slot), !next.sure && h('span', { class: 'guess' }, next.trust ? 'from other shoppers' : 'best guess')),
       h('ul', {}, next.items.map((i) => stopItem(i, next)))),
     drawMap(layout, { plan: p, icons: false }),
     p.unknown.length > 0 && h('section', { class: 'unknowns' }, h('h2', {}, 'Location unknown'),
@@ -256,9 +257,10 @@ function storeView() {
       h('button', { class: 'primary', onclick: () => findSheet(() => show('store')) }, 'Choose supermarket')];
   }
   const sure = SECTIONS.filter((s) => isConfirmed(layout, s.id)).length;
-  const edit = (patch) => { patchStore(patch); render(); };
+  const others = SECTIONS.filter((s) => trust(layout, s.id) === 1).length;
+  const edit = (patch) => { state.custom[layout.id] = true; patchStore(patch); render(); };
   return [
-    h('header', { class: 'top' }, h('div', {}, h('h1', {}, layout.name), h('p', { class: 'sub' }, `${sure} of ${SECTIONS.length} sections confirmed`)),
+    h('header', { class: 'top' }, h('div', {}, h('h1', {}, layout.name), h('p', { class: 'sub' }, `${sure} of ${SECTIONS.length} sections confirmed by you${others ? `, ${others} more by other shoppers` : ''}`)),
       h('button', { class: 'quiet', onclick: () => findSheet(() => show('store')) }, 'Change')),
     h('p', {}, 'Faded symbols are guesses from a typical store. Tap a spot to say what is really there. Shopping confirms the rest.'),
     drawMap(layout, { onSlot: slotSheet }),
@@ -268,7 +270,12 @@ function storeView() {
         h('output', {}, String(layout.aisles)),
         h('button', { 'aria-label': 'More aisles', disabled: layout.aisles >= MAX_AISLES, onclick: () => edit({ aisles: layout.aisles + 1 }) }, '+'))),
       h('div', {}, h('span', {}, 'Entrance'), h('button', { class: 'secondary', onclick: () => edit({ entrance: layout.entrance === 'left' ? 'right' : 'left' }) }, layout.entrance === 'left' ? 'Left side' : 'Right side')),
-      h('label', {}, h('span', {}, 'Cross-aisle halfway'), h('input', { type: 'checkbox', checked: layout.gap, onchange: (e) => edit({ gap: e.target.checked }) }))),
+      h('label', {}, h('span', {}, 'Cross-aisle halfway'), h('input', { type: 'checkbox', checked: layout.gap, onchange: (e) => edit({ gap: e.target.checked }) })),
+      h('label', {}, h('span', {}, 'Use maps from other shoppers'), h('input', { type: 'checkbox', checked: state.community, onchange: (e) => {
+        state.community = e.target.checked; save(); render();
+        if (state.community) pullCommunity().then(render, () => {});
+      } }))),
+    isShareable(layout.id) && sure > 0 && h('button', { class: 'secondary wide', onclick: shareSheet }, 'Share this map'),
   ];
 }
 
@@ -288,6 +295,16 @@ function slotSheet(slot) {
     h('button', { class: 'primary', onclick: () => { patchStore({ sections: Object.fromEntries(choice) }); closeSheet(); render(); } }, 'Save'));
 }
 
+function shareSheet() {
+  const layout = store();
+  const data = contribution(layout);
+  openSheet('Share this map',
+    h('p', {}, `Help the next shopper at ${layout.name}. Sharing opens a prepared post on GitHub, which you send with your GitHub account. The post is public.`),
+    h('p', {}, 'Only the data below is shared: the store, its shape and where things are. Your shopping list is never part of it.'),
+    h('pre', {}, JSON.stringify(data, null, 1)),
+    h('a', { class: 'primary link', href: shareUrl(layout), target: '_blank', rel: 'noopener', onclick: closeSheet }, 'Continue on GitHub'));
+}
+
 // ---------- Start ----------
 
 async function refresh() {
@@ -295,6 +312,7 @@ async function refresh() {
   try {
     const n = await pullLists(parseList);
     await pullStore();
+    await pullCommunity().catch(() => {});
     if (n) toast(`Added ${plural(n, 'item')}`);
   } catch (e) { toast(e.message); }
   // Do not redraw under someone's fingers.

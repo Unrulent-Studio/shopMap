@@ -59,16 +59,27 @@ export function isConfirmed(layout, sectionId) {
   return isValidSlot(layout, layout.sections[sectionId]);
 }
 
-export function sectionSlot(layout, sectionId) {
-  return isConfirmed(layout, sectionId) ? layout.sections[sectionId] : templateSlot(layout, sectionId);
+/** How much we know about a section: 2 = confirmed here, 1 = reported by other shoppers, 0 = guess. */
+export function trust(layout, sectionId) {
+  if (isConfirmed(layout, sectionId)) return 2;
+  return isValidSlot(layout, layout.shared?.sections?.[sectionId]) ? 1 : 0;
 }
 
-/** Where to find an item: { slot, sure }. slot is null for unknown items. */
+export function sectionSlot(layout, sectionId) {
+  const t = trust(layout, sectionId);
+  return t === 2 ? layout.sections[sectionId] : t === 1 ? layout.shared.sections[sectionId] : templateSlot(layout, sectionId);
+}
+
+/** Where to find an item: { slot, sure, trust }. slot is null for unknown items. */
 export function locate(layout, item) {
-  const own = layout.products[normalize(item.name)];
-  if (isValidSlot(layout, own)) return { slot: own, sure: true };
-  if (!item.section) return { slot: null, sure: false };
-  return { slot: sectionSlot(layout, item.section), sure: isConfirmed(layout, item.section) };
+  const key = normalize(item.name);
+  const own = layout.products[key];
+  if (isValidSlot(layout, own)) return { slot: own, sure: true, trust: 2 };
+  const known = item.section ? trust(layout, item.section) : 0;
+  const shared = layout.shared?.products?.[key];
+  if (known < 2 && isValidSlot(layout, shared)) return { slot: shared, sure: false, trust: 1 };
+  if (!item.section) return { slot: null, sure: false, trust: 0 };
+  return { slot: sectionSlot(layout, item.section), sure: known === 2, trust: known };
 }
 
 export function sectionsBySlot(layout) {

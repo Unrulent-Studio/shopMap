@@ -2,6 +2,7 @@
 // Changes meant for the server wait in `pending` until it can be reached.
 import { applyPatch, mergePatches, newLayout } from './core/layout.js';
 import { classify, normalize, sectionById } from './core/sections.js';
+import { DATA_URL, fromCommunity, isShareable } from './core/community.js';
 
 const KEY = 'shopmap';
 const defaults = {
@@ -11,6 +12,9 @@ const defaults = {
   storeId: null,
   trip: null,         // { from, load, slots: [visited] }
   cold: 'normal',
+  community: true,    // look up maps other shoppers shared
+  shared: {},         // store id -> { sections, products } from the community
+  custom: {},         // store id -> true once the user set aisles or entrance themselves
   token: '',
   pending: { stores: {}, ticks: {} },
 };
@@ -22,7 +26,10 @@ export const state = read();
 export const save = () => localStorage.setItem(KEY, JSON.stringify(state));
 export const online = { server: false, homeAssistant: false, needsToken: false };
 
-export const store = () => state.stores[state.storeId] || null;
+export function store() {
+  const s = state.stores[state.storeId];
+  return s ? { ...s, shared: state.community ? state.shared[s.id] : undefined } : null;
+}
 export const openItems = () => state.items.filter((i) => !i.done);
 
 export function addItems(entries) {
@@ -133,6 +140,22 @@ export async function pullStore() {
     state.stores[id] = applyPatch(remote, state.pending.stores[id] || {});
     save();
   } catch (e) { if (e.status !== 404) throw e; }
+}
+
+/** Look up what other shoppers shared about the current store. Returns true if a map was found. */
+export async function pullCommunity() {
+  const id = state.storeId;
+  if (!state.community || !isShareable(id)) return false;
+  const res = await fetch(`${DATA_URL}${id}.json`, { signal: AbortSignal.timeout(8000) });
+  if (!res.ok) return false;
+  const { sections, products, ...shape } = fromCommunity(await res.json());
+  if (!state.stores[id]) return false;
+  state.shared[id] = { sections, products };
+  save();
+  const mine = state.stores[id];
+  const differs = Object.keys(shape).some((k) => mine[k] !== shape[k]);
+  if (!state.custom[id] && differs && state.storeId === id) patchStore(shape);
+  return true;
 }
 
 /** Collect lists sent by Shortcuts, webhooks and Home Assistant. Returns how many items are new. */

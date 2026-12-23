@@ -1,5 +1,5 @@
 // Draws the store: shelves between aisles, tappable spots, and the route.
-import { DEPTH, PITCH, allSlots, endpoints, isConfirmed, parseSlot, sectionsBySlot, slotLabel, slotPoint, walk } from './core/layout.js';
+import { DEPTH, PITCH, allSlots, endpoints, parseSlot, trust, sectionsBySlot, slotLabel, slotPoint, walk } from './core/layout.js';
 import { sectionById } from './core/sections.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -41,7 +41,7 @@ export function drawMap(layout, { plan = null, onSlot = null, icons = true } = {
       const at = zone === 'w'
         ? { x: x + (i - (shown.length - 1) / 2) * 1.3, y: top + 2 }
         : { x, y: top + h / 2 + (i - (shown.length - 1) / 2) * 1.8 + 0.5 };
-      g.append(s('text', { class: `icon${isConfirmed(layout, id) ? '' : ' guess'}`, x: at.x, y: at.y }, sectionById[id].icon));
+      g.append(s('text', { class: `icon${trust(layout, id) ? '' : ' guess'}`, x: at.x, y: at.y }, sectionById[id].icon));
     });
     if (onSlot) {
       const label = `${slotLabel(slot)}${ids.length ? `: ${ids.map((id) => sectionById[id].label).join(', ')}` : ''}`;

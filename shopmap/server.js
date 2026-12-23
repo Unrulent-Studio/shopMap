@@ -2,6 +2,7 @@
 // Assistant without exposing its token, receive lists from Shortcuts/webhooks,
 // and share store layouts between phones.
 import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { readFile, writeFile, rename, mkdir } from 'node:fs/promises';
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { extname, join, resolve, sep } from 'node:path';
@@ -14,7 +15,7 @@ const MAX_BODY = 256 * 1024, MAX_INBOX = 200;
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 
-export function createApp({ dataDir, token = '', ha = null, fetcher = fetch }) {
+export function createApp({ dataDir, token = '', ha = null, fetcher = fetch, allowFrom = null }) {
   // One writer at a time, and write-then-rename so a crash never leaves half a file.
   let queue = Promise.resolve();
   const locked = (fn) => { const run = queue.then(fn); queue = run.catch(() => {}); return run; };
@@ -137,6 +138,8 @@ export function createApp({ dataDir, token = '', ha = null, fetcher = fetch }) {
     };
     try {
       const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      // Behind Home Assistant, only its own gateway may connect; it has already signed the user in.
+      if (allowFrom && req.socket.remoteAddress?.replace(/^::ffff:/, '') !== allowFrom) throw new HttpError(403, 'Open shopMap through Home Assistant');
       if (path.startsWith('/api/')) {
         if (!allowed(req)) throw new HttpError(401, 'Wrong or missing access token');
         send(200, 'application/json', JSON.stringify(await api(req, path)));
@@ -153,6 +156,18 @@ export function createApp({ dataDir, token = '', ha = null, fetcher = fetch }) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { SUPERVISOR_TOKEN } = process.env;
+  if (SUPERVISOR_TOKEN) {
+    // Running as a Home Assistant add-on: settings come from the add-on's options.
+    let options = {};
+    try { options = JSON.parse(readFileSync('/data/options.json', 'utf8')); } catch { /* defaults */ }
+    const entity = options.todo_entity || 'todo.shopping_list';
+    const ha = { url: 'http://supervisor/core', token: SUPERVISOR_TOKEN, entity };
+    createApp({ dataDir: '/data', ha, allowFrom: '172.30.32.2' }).listen(8099, '0.0.0.0', () => console.log(`shopMap add-on started (${entity})`));
+  } else standalone();
+}
+
+function standalone() {
   const { PORT = '8080', HOST = '127.0.0.1', APP_TOKEN = '', DATA_DIR = './data', HA_URL, HA_TOKEN, HA_ENTITY = 'todo.shopping_list' } = process.env;
   if (!['127.0.0.1', 'localhost', '::1'].includes(HOST) && !APP_TOKEN) {
     console.error('Set APP_TOKEN before listening on the network: anyone who can reach the server could edit your list.');

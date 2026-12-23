@@ -1,17 +1,47 @@
 # shopMap
 
-Turns your shopping list into a walk through your supermarket: shortest sensible
-route, cold and frozen goods towards the end.
+Your shopping list as the shortest walk through your supermarket, on a real map
+of the store, with chilled and frozen items picked up last.
 
-## Run
+![List, route and sharing screens](docs/screens.png)
 
-Needs Node 22 or newer. There is nothing to install.
+- **A map, not just a sorted list.** See the aisles, your route and the next stop.
+- **Cold goods last.** The route weighs walking distance against how long chilled
+  and frozen items sit in the cart. You choose how strict.
+- **Home Assistant built in.** Reads your to-do list and ticks items off there.
+- **Any phone.** It is a web app: iPhone, Android or desktop, and it works offline in the store.
+- **Community maps.** Stores get better with every shopper, and the data is open.
+- **Private by design.** No account, no tracking, no project server. See [PRIVACY.md](PRIVACY.md).
+
+## Install
+
+### Home Assistant add-on
+
+1. In Home Assistant open **Settings → Add-ons → Add-on Store**.
+2. Menu (⋮) → **Repositories** → add `https://github.com/Unrulent-Studio/shopMap`.
+3. Install **shopMap**, start it, and open it from the sidebar.
+
+Add-ons need Home Assistant OS or Supervised. HACS cannot install add-ons, so
+this repository is added to the add-on store directly.
+
+### In the browser, without a server
+
+The `shopmap/public` folder is the complete app and runs on any static host
+over HTTPS. This repository can publish it with GitHub Pages: enable Pages with
+source "GitHub Actions" and set the repository variable `DEPLOY_PAGES` to `true`.
+Lists are typed, pasted or sent by link (`?items=milk%0Abread`).
+
+### Your own server
+
+Needs Node 22 or newer and has no dependencies.
+
+```bash
+cd shopmap
+```
 
 ```bash
 npm start
 ```
-
-Then open http://localhost:8080. Tests: `npm test`.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -21,43 +51,42 @@ Then open http://localhost:8080. Tests: `npm test`.
 | `HA_URL`, `HA_TOKEN` | | Home Assistant address and a long-lived access token |
 | `HA_ENTITY` | `todo.shopping_list` | The to-do list to use |
 
-On a phone, serve it over **HTTPS** (reverse proxy, Tailscale, Cloudflare Tunnel).
-Browsers only allow location and offline use on secure pages.
+Put it behind HTTPS: phones only allow location and offline use on secure pages.
+Other tools can send lists with `POST /api/inbox` (`Authorization: Bearer <APP_TOKEN>`,
+JSON `{"items": ["milk", "bread"]}`).
 
-The `public` folder also works alone on any static host, without Home Assistant,
-received lists or shared store maps.
+## How a store gets its map
 
-## Where product locations come from
+No supermarket chain we found publishes shelf positions, so the map is built by shoppers:
 
-Our search found no German or Dutch chain with a public feed of shelf positions,
-so shopMap builds the map itself:
+1. **Other shoppers.** If someone has shared the store, you start with their map.
+2. **A typical layout** fills the gaps, clearly marked as "best guess".
+3. **You.** Ticking an item where the app sent you confirms the spot. "Not here"
+   and one tap on the map corrects it. On the Store tab you set the number of
+   aisles and the entrance side.
+4. **Share this map** sends your confirmed spots to the community data in
+   [`community/`](community/). Each person has one vote per product group; the
+   place most people reported recently wins, so a rearranged store corrects itself.
 
-1. **Template.** Every store starts as a typical supermarket, giving a usable route at once.
-   These positions are marked "best guess".
-2. **Basics you can count.** On the Store tab: number of aisles, entrance side, cross-aisle.
-   Tap spots to say what is there.
-3. **Shopping.** Ticking an item where the app sent you confirms its section. "Not here" plus one
-   tap on the map corrects it: the whole section if it was a guess, otherwise only that product.
-4. **Sharing.** Everyone using the same server improves the same map. Stores are identified by
-   their OpenStreetMap id, and changes merge per section, so nobody overwrites a whole map.
-
-## Getting lists in
-
-- **Type or paste** anything: `2x milk`, `500 g pasta`, checklists from Notes.
-- **Home Assistant**: open items are fetched, ticked items are completed there. This covers any app
-  that Home Assistant exposes as a to-do list.
-- **iPhone Notes**: Apple has no Notes API, so use a Shortcut: find the note, URL-encode its text,
-  open `https://your-address/?items=<text>`.
-- **Anything else** (n8n, Shortcuts, scripts): `POST /api/inbox` with `Authorization: Bearer <APP_TOKEN>`
-  and JSON `{"items": ["milk", "bread"]}` or `{"text": "milk\nbread"}`.
-- **Android**: install the app and share text to it.
+Sharing needs a GitHub account, because contributions arrive as GitHub issues
+that a workflow checks and merges. This keeps the project free of servers.
 
 ## How the route is calculated
 
 Items become stops, and distances follow aisles and corridors. The route minimises
-*metres walked + metres cold goods spend in the cart*, with frozen counting more than chilled.
-Up to 13 stops the result is the exact optimum of that cost (dynamic programming); beyond that, a
-local search finds a good route. The route is recalculated from where you are after every tick.
+metres walked plus the metres cold goods spend in the cart, with frozen counting
+more than chilled. Up to 13 stops the result is the exact optimum of that cost;
+longer lists use a local search. The route is recalculated after every tick.
 
-Finding stores sends your position or the address you type to OpenStreetMap services
-(Overpass, Nominatim), and nowhere else.
+## Develop
+
+```bash
+cd shopmap
+```
+
+```bash
+npm test
+```
+
+Store search uses OpenStreetMap data, © OpenStreetMap contributors.
+Code: MIT. Community data: CC0.

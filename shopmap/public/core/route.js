@@ -130,12 +130,13 @@ const itemCold = (item) => (item.section ? sectionById[item.section].cold : 0);
 export function planRoute(layout, items, { cold = 'normal', from = null, load = 0 } = {}) {
   const bySlot = new Map(), unknown = [];
   for (const item of items) {
-    const { slot, sure } = locate(layout, item);
+    const { slot, sure, trust } = locate(layout, item);
     if (!slot) { unknown.push(item); continue; }
-    if (!bySlot.has(slot)) bySlot.set(slot, { slot, items: [], sure: true, cold: 0, point: slotPoint(slot) });
+    if (!bySlot.has(slot)) bySlot.set(slot, { slot, items: [], sure: true, trust: 2, cold: 0, point: slotPoint(slot) });
     const stop = bySlot.get(slot);
     stop.items.push(item);
     stop.sure &&= sure;
+    stop.trust = Math.min(stop.trust, trust);
     stop.cold = Math.max(stop.cold, itemCold(item));
   }
   for (const stop of bySlot.values()) stop.items.sort((a, b) => itemCold(a) - itemCold(b));

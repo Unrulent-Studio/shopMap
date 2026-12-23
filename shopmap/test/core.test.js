@@ -91,7 +91,7 @@ test('learns from shopping', () => {
   let l = newLayout('x-1', 'X');
   const [feta, gouda] = items('Feta', 'Gouda');
   l = applyPatch(l, learnMoved(l, gouda, 'a2-m'));          // guess was wrong: section moves
-  assert.deepEqual(locate(l, feta), { slot: 'a2-m', sure: true });
+  assert.deepEqual(locate(l, feta), { slot: 'a2-m', sure: true, trust: 2 });
   l = applyPatch(l, learnMoved(l, feta, 'a5-f'));           // section known: only feta is special
   assert.equal(locate(l, feta).slot, 'a5-f');
   assert.equal(locate(l, gouda).slot, 'a2-m');
