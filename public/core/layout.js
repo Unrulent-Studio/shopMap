@@ -1,0 +1,134 @@
+// A store is described by things a shopper can see and count: the number of
+// aisles, which side the entrance is on, whether the aisles have a gap halfway.
+// Spots are named by aisle and depth: "a3-f|m|b" (front/middle/back of aisle 3,
+// front being the checkout side) or "w3" (back wall at the end of aisle 3).
+//
+// layout.sections holds only CONFIRMED positions; everything else falls back to
+// the typical-store template, so an unmapped store still gives a usable route.
+import { SECTIONS, sectionById, normalize } from './sections.js';
+
+export const PITCH = 4;   // metres between aisle centres
+export const DEPTH = 24;  // metres from front to back corridor
+export const MIN_AISLES = 2, MAX_AISLES = 14;
+const ZONE_Y = { f: DEPTH / 6, m: DEPTH / 2, b: (DEPTH * 5) / 6 };
+const ZONE_LABEL = { f: 'front', m: 'middle', b: 'back' };
+
+export const newLayout = (id, name, extra = {}) => ({
+  id, name, aisles: 6, entrance: 'right', gap: false, sections: {}, products: {}, ...extra,
+});
+
+export function parseSlot(slot) {
+  const m = /^(?:a(\d+)-([fmb])|w(\d+))$/.exec(slot || '');
+  return m && { aisle: Number(m[1] || m[3]), zone: m[2] || 'w' };
+}
+
+export function isValidSlot(layout, slot) {
+  const p = parseSlot(slot);
+  return !!p && p.aisle >= 1 && p.aisle <= layout.aisles;
+}
+
+export function allSlots(layout) {
+  const out = [];
+  for (let k = 1; k <= layout.aisles; k++) out.push(`a${k}-f`, `a${k}-m`, `a${k}-b`, `w${k}`);
+  return out;
+}
+
+export function slotLabel(slot) {
+  const { aisle, zone } = parseSlot(slot);
+  return zone === 'w' ? `Back wall, end of aisle ${aisle}` : `Aisle ${aisle}, ${ZONE_LABEL[zone]}`;
+}
+
+export function slotPoint(slot) {
+  const { aisle, zone } = parseSlot(slot);
+  return { x: aisle * PITCH, y: zone === 'w' ? DEPTH : ZONE_Y[zone] };
+}
+
+export function endpoints(layout) {
+  const left = { x: PITCH, y: 0 }, right = { x: layout.aisles * PITCH, y: 0 };
+  return layout.entrance === 'left' ? { entrance: left, checkout: right } : { entrance: right, checkout: left };
+}
+
+function templateSlot(layout, sectionId) {
+  const [u, zone] = sectionById[sectionId].at;
+  const fromLeft = layout.entrance === 'left' ? u : 1 - u;
+  const aisle = 1 + Math.round(fromLeft * (layout.aisles - 1));
+  return zone === 'w' ? `w${aisle}` : `a${aisle}-${zone}`;
+}
+
+export function isConfirmed(layout, sectionId) {
+  return isValidSlot(layout, layout.sections[sectionId]);
+}
+
+export function sectionSlot(layout, sectionId) {
+  return isConfirmed(layout, sectionId) ? layout.sections[sectionId] : templateSlot(layout, sectionId);
+}
+
+/** Where to find an item: { slot, sure }. slot is null for unknown items. */
+export function locate(layout, item) {
+  const own = layout.products[normalize(item.name)];
+  if (isValidSlot(layout, own)) return { slot: own, sure: true };
+  if (!item.section) return { slot: null, sure: false };
+  return { slot: sectionSlot(layout, item.section), sure: isConfirmed(layout, item.section) };
+}
+
+export function sectionsBySlot(layout) {
+  const out = {};
+  for (const s of SECTIONS) (out[sectionSlot(layout, s.id)] ??= []).push(s.id);
+  return out;
+}
+
+/** Walkable polyline between two points: along aisles, across via a corridor. */
+export function walk(layout, a, b) {
+  if (a.x === b.x) return [a, b];
+  const corridors = layout.gap ? [0, DEPTH / 2, DEPTH] : [0, DEPTH];
+  const detour = (y) => Math.abs(a.y - y) + Math.abs(b.y - y);
+  const y = corridors.reduce((best, c) => (detour(c) < detour(best) ? c : best));
+  return [a, { x: a.x, y }, { x: b.x, y }, b];
+}
+
+export function distance(layout, a, b) {
+  const p = walk(layout, a, b);
+  let d = 0;
+  for (let i = 1; i < p.length; i++) d += Math.abs(p[i].x - p[i - 1].x) + Math.abs(p[i].y - p[i - 1].y);
+  return d;
+}
+
+/**
+ * What a shopper's "it was actually here" teaches us, as a patch.
+ * If the section was only a guess, the whole section moves. If the section is
+ * already confirmed, just this product is an exception (feta next to the olives).
+ */
+export function learnMoved(layout, item, slot) {
+  const patch = { products: { [normalize(item.name)]: slot } };
+  if (item.section && !isConfirmed(layout, item.section)) patch.sections = { [item.section]: slot };
+  return patch;
+}
+
+/** Finding an item where the app sent you confirms that section. Null if nothing new. */
+export function learnFound(layout, item) {
+  const { slot, sure } = locate(layout, item);
+  return slot && !sure ? { sections: { [item.section]: slot } } : null;
+}
+
+/** Merge a patch; per key the latest write wins. Unknown or malformed data is dropped. */
+export function applyPatch(layout, patch) {
+  const next = { ...layout, sections: { ...layout.sections }, products: { ...layout.products } };
+  if (typeof patch.name === 'string' && patch.name.trim()) next.name = patch.name.trim().slice(0, 120);
+  if (Number.isInteger(patch.aisles)) next.aisles = Math.min(MAX_AISLES, Math.max(MIN_AISLES, patch.aisles));
+  if (patch.entrance === 'left' || patch.entrance === 'right') next.entrance = patch.entrance;
+  if (typeof patch.gap === 'boolean') next.gap = patch.gap;
+  if (Number.isFinite(patch.lat) && Number.isFinite(patch.lon)) { next.lat = patch.lat; next.lon = patch.lon; }
+  for (const field of ['sections', 'products']) {
+    for (const [key, slot] of Object.entries(patch[field] || {})) {
+      if (field === 'sections' ? !Object.hasOwn(sectionById, key) : key !== normalize(key) || !key || key.length > 100) continue;
+      if (slot === null) delete next[field][key];
+      else if (parseSlot(slot)) next[field][key] = slot;
+    }
+  }
+  return next;
+}
+
+/** Combine two patches so they can wait offline as one. */
+export function mergePatches(a = {}, b = {}) {
+  return { ...a, ...b, sections: { ...a.sections, ...b.sections }, products: { ...a.products, ...b.products } };
+}

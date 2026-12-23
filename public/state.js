@@ -1,0 +1,158 @@
+// Everything lives in localStorage so the app works without reception.
+// Changes meant for the server wait in `pending` until it can be reached.
+import { applyPatch, mergePatches, newLayout } from './core/layout.js';
+import { classify, normalize, sectionById } from './core/sections.js';
+
+const KEY = 'shopmap';
+const defaults = {
+  items: [],          // { id, name, qty, section, done, uid? } - uid set for Home Assistant items
+  corrections: {},    // normalized item name -> section, from the user's own fixes
+  stores: {},         // id -> layout
+  storeId: null,
+  trip: null,         // { from, load, slots: [visited] }
+  cold: 'normal',
+  token: '',
+  pending: { stores: {}, ticks: {} },
+};
+
+function read() {
+  try { return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return structuredClone(defaults); }
+}
+export const state = read();
+export const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+export const online = { server: false, homeAssistant: false, needsToken: false };
+
+export const store = () => state.stores[state.storeId] || null;
+export const openItems = () => state.items.filter((i) => !i.done);
+
+export function addItems(entries) {
+  let added = 0;
+  for (const { name, qty = '', uid } of entries) {
+    const key = normalize(name);
+    if (!key || state.items.some((i) => !i.done && (uid ? i.uid === uid : normalize(i.name) === key))) continue;
+    // A Home Assistant item the user ticked but that is still syncing must not come back.
+    if (uid && uid in state.pending.ticks) continue;
+    const known = state.corrections[key];
+    state.items.push({ id: crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`, name, qty, uid, done: false, section: sectionById[known] ? known : classify(name) });
+    added++;
+  }
+  save();
+  return added;
+}
+
+export function setSection(item, section) {
+  state.corrections[normalize(item.name)] = section;
+  item.section = section;
+  save();
+}
+
+export function setDone(item, done) {
+  item.done = done;
+  if (item.uid) { state.pending.ticks[item.uid] = done; sync(); }
+  save();
+}
+
+export function chooseStore(place) {
+  if (!state.stores[place.id]) {
+    const { id, name, lat, lon } = place;
+    state.stores[id] = newLayout(id, name, { lat, lon });
+    state.pending.stores[id] = mergePatches({ name, lat, lon }, state.pending.stores[id]);
+  }
+  state.storeId = place.id;
+  state.trip = null;
+  save();
+}
+
+export function patchStore(patch) {
+  const id = state.storeId;
+  state.stores[id] = applyPatch(state.stores[id], patch);
+  state.pending.stores[id] = mergePatches(state.pending.stores[id], patch);
+  save();
+  sync();
+}
+
+export async function api(method, path, body) {
+  const res = await fetch(`api/${path}`, {
+    method,
+    headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(state.token ? { authorization: `Bearer ${state.token}` } : {}) },
+    body: body && JSON.stringify(body),
+    signal: AbortSignal.timeout(12000),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || data === null) throw Object.assign(new Error(data?.error || `Server answered ${res.status}`), { status: res.status });
+  return data;
+}
+
+export async function connect() {
+  try {
+    const status = await api('GET', 'status');
+    Object.assign(online, { server: true, needsToken: false, homeAssistant: status.homeAssistant });
+  } catch (e) {
+    Object.assign(online, { server: false, needsToken: e.status === 401, homeAssistant: false });
+  }
+  return online.server;
+}
+
+let syncing = null, again = false;
+/** Push waiting changes. Safe to call any time; calls during a run trigger one more. */
+export function sync() {
+  if (!online.server) return Promise.resolve();
+  if (syncing) { again = true; return syncing; }
+  syncing = push().catch(() => {}).finally(() => { syncing = null; if (again) { again = false; sync(); } });
+  return syncing;
+}
+
+async function push() {
+  for (const [id, patch] of Object.entries(state.pending.stores)) {
+    delete state.pending.stores[id];
+    try {
+      const merged = await api('PATCH', `stores/${id}`, patch);
+      // Edits made while we were waiting go on top of what the server sent.
+      state.stores[id] = applyPatch(merged, state.pending.stores[id] || {});
+    } catch (e) {
+      state.pending.stores[id] = mergePatches(patch, state.pending.stores[id]);
+      save();
+      throw e;
+    }
+    save();
+  }
+  if (!online.homeAssistant) return;
+  for (const [uid, done] of Object.entries(state.pending.ticks)) {
+    await api('POST', 'ha/complete', { uid, done });
+    if (state.pending.ticks[uid] === done) delete state.pending.ticks[uid];
+    save();
+  }
+}
+
+/** Fetch what others learned about the current store. */
+export async function pullStore() {
+  const id = state.storeId;
+  if (!online.server || !id) return;
+  try {
+    const remote = await api('GET', `stores/${id}`);
+    state.stores[id] = applyPatch(remote, state.pending.stores[id] || {});
+    save();
+  } catch (e) { if (e.status !== 404) throw e; }
+}
+
+/** Collect lists sent by Shortcuts, webhooks and Home Assistant. Returns how many items are new. */
+export async function pullLists(parseList) {
+  if (!online.server) return 0;
+  let added = 0;
+  for (const entry of await api('GET', 'inbox')) {
+    added += addItems(parseList(entry.text));
+    await api('DELETE', `inbox/${entry.id}`);
+  }
+  if (online.homeAssistant) {
+    await sync();
+    const remote = await api('GET', 'ha/items');
+    const uids = new Set(remote.map((r) => r.uid));
+    state.items = state.items.filter((i) => !i.uid || i.done || uids.has(i.uid));
+    added += addItems(remote.map((r) => {
+      const [parsed] = parseList(r.name.replace(/[,;]/g, ' '));
+      return { uid: r.uid, name: parsed?.name || r.name, qty: r.note || parsed?.qty || '' };
+    }));
+  }
+  save();
+  return added;
+}

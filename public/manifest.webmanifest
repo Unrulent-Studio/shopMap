@@ -1,0 +1,6 @@
+{
+  "name": "shopMap", "short_name": "shopMap", "start_url": "./", "scope": "./", "display": "standalone",
+  "background_color": "#eef1ee", "theme_color": "#14342b",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }],
+  "share_target": { "action": "./", "method": "GET", "params": { "title": "title", "text": "items", "url": "link" } }
+}

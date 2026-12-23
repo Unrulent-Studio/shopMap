@@ -1,0 +1,12 @@
+{
+  "name": "shopmap",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Turns a shopping list into the shortest sensible walk through your supermarket",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
+}
