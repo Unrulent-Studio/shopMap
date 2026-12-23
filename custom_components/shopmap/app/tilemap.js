@@ -10,12 +10,15 @@ export function s(tag, attrs = {}, ...children) {
   el.append(...children);
   return el;
 }
-const NAME = { s: 'Shelf', l: 'Aisle', a: 'Area', i: 'Entrance', o: 'Checkout' };
+const NAME = { s: 'Shelf', a: 'Area', i: 'Entrance', o: 'Checkout' };
 const shelves = (tiles) => tiles.els.filter((e) => e.t === 's').flatMap(shelfTiles).map(([x, y]) => s('rect', { class: 'shelf', x, y, width: 1, height: 1 }));
-const box = (cells) => {
+// A spot is drawn as a band on the floor: half a tile deep along a shelf side, the whole block for an area.
+const band = (cells, el, side) => {
   const xs = cells.map((c) => c[0]), ys = cells.map((c) => c[1]);
-  const x = Math.min(...xs), y = Math.min(...ys);
-  return { x, y, w: Math.max(...xs) - x + 1, h: Math.max(...ys) - y + 1 };
+  const b = { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs) + 1, h: Math.max(...ys) - Math.min(...ys) + 1 };
+  if (!side) return b;
+  if (el.h >= el.w) return { ...b, x: side === 'a' ? b.x + 0.4 : b.x, w: 0.6 };
+  return { ...b, y: side === 'a' ? b.y + 0.4 : b.y, h: 0.6 };
 };
 const frame = (tiles, cls, label) => s('svg', { viewBox: `-0.5 -0.5 ${tiles.w + 1} ${tiles.h + 1}`, class: cls, role: 'group', 'aria-label': label },
   s('rect', { class: 'floor', x: -0.5, y: -0.5, width: tiles.w + 1, height: tiles.h + 1, rx: 0.4 }));
@@ -29,13 +32,15 @@ export function drawTileMap(layout, { plan = null, onSlot = null, icons = true }
   svg.append(...doors(tiles), ...shelves(tiles));
   const content = icons ? sectionsBySlot(layout) : {};
   const numbered = new Set();
-  for (const [slot, { el, cells }] of tileSpots(tiles)) {
-    const b = box(cells), ids = content[slot] || [];
+  for (const [slot, { el, cells, side }] of tileSpots(tiles)) {
+    const b = band(cells, el, side), ids = content[slot] || [];
     const g = s('g', { class: `spot block ${el.t}${onSlot ? ' tappable' : ''}` });
-    g.append(s('rect', { x: b.x + 0.06, y: b.y + 0.06, width: b.w - 0.12, height: b.h - 0.12, rx: 0.15 }));
-    ids.slice(0, cells.length).forEach((id, i) => {
-      const more = i === cells.length - 1 && ids.length > cells.length;
-      g.append(s('text', { class: `icon${trust(layout, id) ? '' : ' guess'}`, x: cells[i][0] + 0.5, y: cells[i][1] + 0.72 }, more ? '…' : sectionById[id].icon));
+    g.append(s('rect', { x: b.x + 0.04, y: b.y + 0.04, width: b.w - 0.08, height: b.h - 0.08, rx: 0.12 }));
+    // Icons sit on the band, one per tile along it.
+    const places = side ? cells.map(([x, y]) => (el.h >= el.w ? [b.x + 0.3, y + 0.5] : [x + 0.5, b.y + 0.3])) : cells.map(([x, y]) => [x + 0.5, y + 0.5]);
+    ids.slice(0, places.length).forEach((id, i) => {
+      const more = i === places.length - 1 && ids.length > places.length;
+      g.append(s('text', { class: `icon${trust(layout, id) ? '' : ' guess'}`, x: places[i][0], y: places[i][1] + 0.2 }, more ? '…' : sectionById[id].icon));
     });
     if (onSlot) {
       g.setAttribute('role', 'button');
@@ -45,7 +50,7 @@ export function drawTileMap(layout, { plan = null, onSlot = null, icons = true }
       g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSlot(slot); } });
     }
     svg.append(g);
-    if (!numbered.has(el)) { numbered.add(el); svg.append(s('text', { class: 'aisle-no', x: el.x + 0.2, y: el.y + 0.36 }, String(el.n))); }
+    if (!side && !numbered.has(el)) { numbered.add(el); svg.append(s('text', { class: 'aisle-no', x: el.x + 0.2, y: el.y + 0.36 }, String(el.n))); }
   }
   if (plan) {
     const at = (p) => `${p.x + 0.5},${p.y + 0.5}`;
@@ -92,7 +97,7 @@ export function tileEditor(start) {
     tiles.els.forEach((e, i) => {
       if (e.gap) fresh.append(...shelfTiles(e).map(([x, y]) => s('rect', { class: 'shelf', x, y, width: 1, height: 1 })));
       fresh.append(s('rect', { class: `piece ${e.t}${e.gap ? ' open' : ''}${i === selected ? ' selected' : ''}`, x: e.x + 0.06, y: e.y + 0.06, width: e.w - 0.12, height: e.h - 0.12, rx: 0.15 }),
-        s('text', { class: 'piece-name', x: e.x + e.w / 2, y: e.y + e.h / 2 + 0.16 }, e.n ? String(e.n) : e.t === 'i' ? 'In' : e.t === 'o' ? 'Out' : ''));
+        s('text', { class: 'piece-name', x: e.x + e.w / 2, y: e.y + e.h / 2 + 0.16 }, e.t === 'a' ? String(e.n) : e.t === 'i' ? 'In' : e.t === 'o' ? 'Out' : ''));
     });
     const sel = tiles.els[selected];
     if (sel) fresh.append(s('circle', { class: 'handle', cx: sel.x + sel.w, cy: sel.y + sel.h, r: 0.42 }));
@@ -113,6 +118,8 @@ export function tileEditor(start) {
       if (drag) svg.setPointerCapture(e.pointerId);
       say('');
       render();
+      // Redrawing can shift the page a little; measure the starting point again afterwards.
+      if (drag) drag.from = tileAt(e);
     });
     svg.addEventListener('pointermove', (e) => {
       if (!drag) return;
@@ -137,14 +144,13 @@ export function tileEditor(start) {
     const sel = tiles.els[selected];
     const size = (dw, dh) => attempt(resizeStore(tiles, tiles.w + dw, tiles.h + dh), 'Move the shelves away from that edge first.');
     const title = document.createElement('p');
-    title.textContent = sel ? `${NAME[sel.t]}${sel.n ? ` ${sel.n}` : ''} selected. Drag it to move it; drag the round handle to stretch it.` : 'Tap a shelf, an aisle, an area, the entrance or the checkout.';
+    title.textContent = sel ? `${NAME[sel.t]}${sel.t === 'a' ? ` ${sel.n}` : ''} selected. Drag it to move it; drag the round handle to stretch it.` : 'Tap a shelf, an area, the entrance or the checkout.';
     bar.replaceChildren(title,
-      ...(sel ? [
-        button('Turn', () => attempt(changeElement(tiles, selected, { w: sel.h, h: sel.w }), 'There is no room to turn it here. Move it first.')),
-        sel.t === 's' && Math.max(sel.w, sel.h) >= 3 && button(sel.gap ? 'Close the passage' : 'Passage in the middle', () => attempt(changeElement(tiles, selected, { gap: !sel.gap }))),
-        button('Remove', () => { tiles = removeElement(tiles, selected); selected = -1; render(); }),
-      ] : []).filter(Boolean),
-      ...[['s', 'Add a shelf'], ['l', 'Add an aisle'], ['a', 'Add an area']].map(([t, label]) => button(label, () => {
+      // Always the same buttons, so the map does not jump when something is selected.
+      button('Turn', () => attempt(changeElement(tiles, selected, { w: sel.h, h: sel.w }), 'There is no room to turn it here. Move it first.'), !sel),
+      button(sel?.gap ? 'Close the passage' : 'Passage in the middle', () => attempt(changeElement(tiles, selected, { gap: !sel.gap })), !(sel?.t === 's' && Math.max(sel.w, sel.h) >= 3)),
+      button('Remove', () => { tiles = removeElement(tiles, selected); selected = -1; render(); }, !sel),
+      ...[['s', 'Add a shelf'], ['a', 'Add an area']].map(([t, label]) => button(label, () => {
         const next = addElement(tiles, t);
         if (next) selected = next.els.length - 1;
         attempt(next, 'There is no free place left. Make the store bigger first.');

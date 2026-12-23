@@ -50,7 +50,7 @@ def _number(value: Any) -> bool:
     )
 
 
-MIN_SIDE, MAX_SIDE, MAX_ELEMENTS, MAX_NUMBER = 5, 48, 100, 60
+MIN_SIDE, MAX_SIDE, MAX_ELEMENTS, MAX_NUMBER = 5, 48, 100, 99
 
 
 def _whole(value: Any, low: int, high: int) -> bool:
@@ -69,7 +69,7 @@ def clean_tiles(raw: Any) -> dict[str, Any] | None:
     out: list[dict[str, Any]] = []
     seen: set[tuple[str, int]] = set()
     for el in elements:
-        if not isinstance(el, dict) or el.get("t") not in ("s", "l", "a", "i", "o"):
+        if not isinstance(el, dict) or el.get("t") not in ("s", "a", "i", "o"):
             return None
         kind, x, y = el["t"], el.get("x"), el.get("y")
         if not _whole(x, 0, width - 1) or not _whole(y, 0, height - 1):
@@ -77,14 +77,13 @@ def clean_tiles(raw: Any) -> dict[str, Any] | None:
         if not _whole(el.get("w"), 1, width - x) or not _whole(el.get("h"), 1, height - y):
             return None
         clean = {"t": kind, "x": x, "y": y, "w": el["w"], "h": el["h"]}
-        if kind in ("l", "a"):
-            number = el.get("n")
+        # An area has one number; a shelf has one for each of its two long sides.
+        for key in {"a": ("n",), "s": ("a", "b")}.get(kind, ()):
+            number = el.get(key)
             if not _whole(number, 1, MAX_NUMBER) or (kind, number) in seen:
                 return None
             seen.add((kind, number))
-            clean["n"] = number
-        elif "n" in el:
-            return None
+            clean[key] = number
         if kind == "s" and el.get("gap") is True:
             clean["gap"] = True
         out.append(clean)

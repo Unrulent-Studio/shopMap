@@ -1,6 +1,6 @@
 // Supermarkets have terrible reception: serve the app from cache at once and
 // refresh the cache behind the scenes. The API and map services are never cached.
-const CACHE = 'shopmap-9';
+const CACHE = 'shopmap-10';
 const SHELL = ['index.html', 'app.js', 'map.js', 'state.js', 'style.css', 'icon.svg', 'manifest.webmanifest',
   'core/sections.js', 'core/parse.js', 'core/layout.js', 'core/route.js', 'core/places.js', 'core/community.js', 'core/chains.js', 'core/tiles.js', 'tilemap.js'];
 

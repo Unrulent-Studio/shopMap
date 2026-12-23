@@ -272,7 +272,7 @@ function editView(layout) {
   return [
     h('header', { class: 'top' }, h('div', {}, h('h1', {}, 'Rearrange'), h('p', { class: 'sub' }, layout.name)),
       h('button', { class: 'quiet', onclick: () => leave() }, 'Cancel')),
-    h('p', {}, 'Make the map look like the store. Shelves are what you walk around; aisles and areas are where you stand, and they carry the products. What you already placed in an aisle stays there.'),
+    h('p', {}, 'Make the map look like the store. The floor between the shelves is the aisles. Afterwards you say what is on each side of a shelf by tapping the band next to it.'),
     editor.node,
     h('button', { class: 'primary', onclick: () => leave({ tiles: editor.value() }) }, 'Done'),
     layout.tiles && h('button', { class: 'quiet end', onclick: () => leave({ tiles: null }) }, 'Go back to the simple aisle map'),

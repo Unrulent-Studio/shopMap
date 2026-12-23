@@ -40,9 +40,9 @@ export function allSlots(layout) {
 export function slotLabel(slot, layout) {
   const { aisle, zone } = parseSlot(slot);
   if (layout?.tiles) {
-    // A very short aisle is a single spot and needs no "middle".
+    // A very short shelf is a single spot and needs no "middle".
     const whole = zone === 'm' && !tileSpots(layout.tiles).has(`a${aisle}-f`);
-    return zone === 'w' ? `Area ${aisle}` : `Aisle ${aisle}${whole ? '' : `, ${ZONE_LABEL[zone]}`}`;
+    return zone === 'w' ? `Area ${aisle}` : `Shelf side ${aisle}${whole ? '' : `, ${ZONE_LABEL[zone]}`}`;
   }
   return zone === 'w' ? `Back wall, end of aisle ${aisle}` : `Aisle ${aisle}, ${ZONE_LABEL[zone]}`;
 }
