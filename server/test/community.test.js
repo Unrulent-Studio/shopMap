@@ -105,6 +105,10 @@ test('the relay checks a map and files it for the same merge step', async () => 
   assert.equal((await handle(new Request('https://relay.example/', { method: 'OPTIONS' }), {})).headers.get('access-control-allow-origin'), '*');
   assert.equal((await post({ device: 'nope', map: contribution(mine()) })).status, 400);
   assert.equal((await post({ device, map: { v: 1, id: 'node-1', sections: { bogus: 'w1' } } })).status, 422);
+  const full = { GITHUB_TOKEN: 'T', LIMITER: { limit: async ({ key }) => ({ success: key !== '9.9.9.9' }) } };
+  const from = (ip) => handle(new Request('https://relay.example/', { method: 'POST', headers: { 'cf-connecting-ip': ip }, body: '{}' }), full, github);
+  assert.equal((await from('9.9.9.9')).status, 429);
+  assert.equal((await from('1.1.1.1')).status, 400);
   assert.equal(sent.length, 0);
 
   assert.equal((await post({ device, map: { ...contribution(mine()), evil: '<script>' } })).status, 200);

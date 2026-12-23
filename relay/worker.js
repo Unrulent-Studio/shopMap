@@ -13,6 +13,9 @@ const fence = (value) => `\`\`\`json\n${JSON.stringify(value)}\n\`\`\``;
 export async function handle(request, env, fetcher = fetch) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (request.method !== 'POST') return reply(405, { error: 'Send a POST request.' });
+  // A few shares per minute per address is plenty for a person and stops floods (see wrangler.toml).
+  const address = request.headers.get('cf-connecting-ip') || 'unknown';
+  if (env.LIMITER && !(await env.LIMITER.limit({ key: address })).success) return reply(429, { error: 'Too many maps at once. Please try again in a minute.' });
   let input;
   try {
     const text = await request.text();

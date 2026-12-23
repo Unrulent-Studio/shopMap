@@ -27,8 +27,8 @@ each shared map and files it as an issue in this repository, where the
 4. In the repository settings, add the Actions variable `RELAY_USER_ID` with the
    numeric id of the relay's GitHub account (shown at `https://api.github.com/users/<name>`).
 5. Put the Worker's address into `RELAY_URL` in `custom_components/shopmap/app/core/community.js`.
-6. In the Cloudflare dashboard, add a rate limiting rule for the Worker
-   (for example 10 requests per minute per IP address).
+The relay accepts at most 5 maps per minute from one address (set in
+`wrangler.toml`).
 
 ## Limits to know
 
@@ -36,4 +36,4 @@ each shared map and files it as an issue in this repository, where the
   thousands of contributions a month. Beyond that, move the merge step into the
   Worker with a database.
 - People without an account are counted per device. Someone determined can
-  reset that, so step 6 matters.
+  reset that; the limit per address keeps the damage small.
