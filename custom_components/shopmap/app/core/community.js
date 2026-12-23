@@ -14,7 +14,7 @@ export const DATA_URLS = [
 export const TITLE = 'Store map: ';
 // One-tap sharing without a GitHub account goes through a small relay (see relay/).
 // Empty means: not set up, share with a GitHub account instead.
-export const RELAY_URL = '';
+export const RELAY_URL = 'https://shopmap-relay.accelybiz.workers.dev/';
 const FRESH_DAYS = 180;
 // Product names in these sections can say something about a person, so they are never shared.
 const PRIVATE_SECTIONS = new Set(['hygiene', 'baby']);
