@@ -102,13 +102,13 @@ pre { background: var(--card); border: 1px solid var(--line); border-radius: .5r
 
 /* Stores laid out on tiles */
 .map.tiles text { font-size: .5px; } .map.tiles .icon { font-size: .62px; } .map.tiles .aisle-no { font-size: .34px; text-anchor: start; } .map.tiles .door { font-size: .36px; }
-.block rect { fill: color-mix(in srgb, var(--shelf) 45%, transparent); } .tappable.block rect { fill: color-mix(in srgb, var(--shelf) 45%, transparent); }
+.block rect, .tappable.block rect { fill: color-mix(in srgb, var(--shelf) 16%, transparent); } .block.a rect, .tappable.block.a rect { fill: color-mix(in srgb, var(--green) 14%, transparent); }
 .door-tile { fill: color-mix(in srgb, var(--tag) 45%, transparent); }
 .map.tiles .leg { stroke-width: .16; stroke-dasharray: .05 .3; } .map.tiles .leg.next { stroke-width: .22; stroke-dasharray: none; }
 .map.tiles .pin.next circle { stroke-width: .07; }
 .editing { touch-action: none; user-select: none; -webkit-user-select: none; max-height: 70vh; }
 .grid { stroke: var(--line); stroke-width: .03; }
-.piece { fill: var(--shelf); cursor: grab; } .piece.a { fill: color-mix(in srgb, var(--green) 45%, var(--card)); } .piece.i, .piece.o { fill: var(--tag); }
+.piece { fill: var(--shelf); cursor: grab; } .piece.open { fill: transparent; } .piece.l { fill: color-mix(in srgb, var(--shelf) 22%, var(--card)); stroke: var(--shelf); stroke-width: .04; stroke-dasharray: .15 .12; } .piece.a { fill: color-mix(in srgb, var(--green) 28%, var(--card)); } .piece.i, .piece.o { fill: var(--tag); }
 .piece.selected { stroke: var(--route); stroke-width: .14; }
 .map.tiles .piece-name { font-size: .42px; font-weight: 700; }
 .handle { fill: var(--route); stroke: var(--card); stroke-width: .08; cursor: nwse-resize; }

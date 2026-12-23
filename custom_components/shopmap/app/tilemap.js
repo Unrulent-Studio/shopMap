@@ -1,6 +1,6 @@
 // Drawing and rearranging a store that is laid out on tiles (see core/tiles.js).
 import { sectionsBySlot, slotLabel, trust, walk } from './core/layout.js';
-import { MAX_SIDE, MIN_SIDE, addElement, changeElement, removeElement, resizeStore, tileSpots } from './core/tiles.js';
+import { MAX_SIDE, MIN_SIDE, addElement, changeElement, removeElement, resizeStore, shelfTiles, tileSpots } from './core/tiles.js';
 import { sectionById } from './core/sections.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -10,7 +10,8 @@ export function s(tag, attrs = {}, ...children) {
   el.append(...children);
   return el;
 }
-const NAME = { s: 'Shelf', a: 'Area', i: 'Entrance', o: 'Checkout' };
+const NAME = { s: 'Shelf', l: 'Aisle', a: 'Area', i: 'Entrance', o: 'Checkout' };
+const shelves = (tiles) => tiles.els.filter((e) => e.t === 's').flatMap(shelfTiles).map(([x, y]) => s('rect', { class: 'shelf', x, y, width: 1, height: 1 }));
 const box = (cells) => {
   const xs = cells.map((c) => c[0]), ys = cells.map((c) => c[1]);
   const x = Math.min(...xs), y = Math.min(...ys);
@@ -25,12 +26,12 @@ const doors = (tiles) => tiles.els.filter((e) => e.t === 'i' || e.t === 'o').map
 export function drawTileMap(layout, { plan = null, onSlot = null, icons = true } = {}) {
   const { tiles } = layout;
   const svg = frame(tiles, 'map tiles', `Map of ${layout.name}`);
-  svg.append(...doors(tiles));
+  svg.append(...doors(tiles), ...shelves(tiles));
   const content = icons ? sectionsBySlot(layout) : {};
   const numbered = new Set();
   for (const [slot, { el, cells }] of tileSpots(tiles)) {
     const b = box(cells), ids = content[slot] || [];
-    const g = s('g', { class: `spot block${onSlot ? ' tappable' : ''}` });
+    const g = s('g', { class: `spot block ${el.t}${onSlot ? ' tappable' : ''}` });
     g.append(s('rect', { x: b.x + 0.06, y: b.y + 0.06, width: b.w - 0.12, height: b.h - 0.12, rx: 0.15 }));
     ids.slice(0, cells.length).forEach((id, i) => {
       const more = i === cells.length - 1 && ids.length > cells.length;
@@ -89,8 +90,9 @@ export function tileEditor(start) {
     for (let x = 0; x <= tiles.w; x++) fresh.append(s('line', { class: 'grid', x1: x, y1: 0, x2: x, y2: tiles.h }));
     for (let y = 0; y <= tiles.h; y++) fresh.append(s('line', { class: 'grid', x1: 0, y1: y, x2: tiles.w, y2: y }));
     tiles.els.forEach((e, i) => {
-      fresh.append(s('rect', { class: `piece ${e.t}${i === selected ? ' selected' : ''}`, x: e.x + 0.06, y: e.y + 0.06, width: e.w - 0.12, height: e.h - 0.12, rx: 0.15 }),
-        s('text', { class: 'piece-name', x: e.x + e.w / 2, y: e.y + e.h / 2 + 0.16 }, e.n ? String(e.n) : e.t === 'i' ? 'In' : 'Out'));
+      if (e.gap) fresh.append(...shelfTiles(e).map(([x, y]) => s('rect', { class: 'shelf', x, y, width: 1, height: 1 })));
+      fresh.append(s('rect', { class: `piece ${e.t}${e.gap ? ' open' : ''}${i === selected ? ' selected' : ''}`, x: e.x + 0.06, y: e.y + 0.06, width: e.w - 0.12, height: e.h - 0.12, rx: 0.15 }),
+        s('text', { class: 'piece-name', x: e.x + e.w / 2, y: e.y + e.h / 2 + 0.16 }, e.n ? String(e.n) : e.t === 'i' ? 'In' : e.t === 'o' ? 'Out' : ''));
     });
     const sel = tiles.els[selected];
     if (sel) fresh.append(s('circle', { class: 'handle', cx: sel.x + sel.w, cy: sel.y + sel.h, r: 0.42 }));
@@ -135,15 +137,18 @@ export function tileEditor(start) {
     const sel = tiles.els[selected];
     const size = (dw, dh) => attempt(resizeStore(tiles, tiles.w + dw, tiles.h + dh), 'Move the shelves away from that edge first.');
     const title = document.createElement('p');
-    title.textContent = sel ? `${NAME[sel.t]}${sel.n ? ` ${sel.n}` : ''} selected. Drag it to move it; drag the round handle to stretch it.` : 'Tap a shelf, an area, the entrance or the checkout.';
+    title.textContent = sel ? `${NAME[sel.t]}${sel.n ? ` ${sel.n}` : ''} selected. Drag it to move it; drag the round handle to stretch it.` : 'Tap a shelf, an aisle, an area, the entrance or the checkout.';
     bar.replaceChildren(title,
       ...(sel ? [
         button('Turn', () => attempt(changeElement(tiles, selected, { w: sel.h, h: sel.w }), 'There is no room to turn it here. Move it first.')),
         sel.t === 's' && Math.max(sel.w, sel.h) >= 3 && button(sel.gap ? 'Close the passage' : 'Passage in the middle', () => attempt(changeElement(tiles, selected, { gap: !sel.gap }))),
         button('Remove', () => { tiles = removeElement(tiles, selected); selected = -1; render(); }),
       ] : []).filter(Boolean),
-      button('Add a shelf', () => { const n = addElement(tiles, 's'); attempt(n, 'There is no free place left. Make the store bigger first.'); if (n) { selected = n.els.length - 1; render(); } }),
-      button('Add an area', () => { const n = addElement(tiles, 'a'); attempt(n, 'There is no free place left. Make the store bigger first.'); if (n) { selected = n.els.length - 1; render(); } }),
+      ...[['s', 'Add a shelf'], ['l', 'Add an aisle'], ['a', 'Add an area']].map(([t, label]) => button(label, () => {
+        const next = addElement(tiles, t);
+        if (next) selected = next.els.length - 1;
+        attempt(next, 'There is no free place left. Make the store bigger first.');
+      })),
       ...['i', 'o'].filter((t) => !has(t)).map((t) => button(`Add the ${NAME[t].toLowerCase()}`, () => attempt(addElement(tiles, t), 'There is no free place left.'))),
       button('Wider', () => size(1, 0), tiles.w >= MAX_SIDE), button('Narrower', () => size(-1, 0), tiles.w <= MIN_SIDE),
       button('Deeper', () => size(0, 1), tiles.h >= MAX_SIDE), button('Shallower', () => size(0, -1), tiles.h <= MIN_SIDE));

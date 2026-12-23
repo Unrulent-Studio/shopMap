@@ -40,8 +40,9 @@ export function allSlots(layout) {
 export function slotLabel(slot, layout) {
   const { aisle, zone } = parseSlot(slot);
   if (layout?.tiles) {
-    const long = zone !== 'w' && tileSpots(layout.tiles).has(`a${aisle}-m`) && tileSpots(layout.tiles).has(`a${aisle}-f`);
-    return zone === 'w' ? `Area ${aisle}` : `Shelf ${aisle}${long || zone !== 'm' ? `, ${ZONE_LABEL[zone]}` : ''}`;
+    // A very short aisle is a single spot and needs no "middle".
+    const whole = zone === 'm' && !tileSpots(layout.tiles).has(`a${aisle}-f`);
+    return zone === 'w' ? `Area ${aisle}` : `Aisle ${aisle}${whole ? '' : `, ${ZONE_LABEL[zone]}`}`;
   }
   return zone === 'w' ? `Back wall, end of aisle ${aisle}` : `Aisle ${aisle}, ${ZONE_LABEL[zone]}`;
 }
@@ -166,6 +167,7 @@ export function applyPatch(layout, patch) {
   if (patch.checkout === 'same' || patch.checkout === 'opposite') next.checkout = patch.checkout;
   if (patch.tiles === null) delete next.tiles;
   else if (patch.tiles !== undefined && cleanTiles(patch.tiles)) next.tiles = cleanTiles(patch.tiles);
+  if (next.tiles && !cleanTiles(next.tiles)) delete next.tiles;   // drawn with an older version
   if (Number.isFinite(patch.lat) && Number.isFinite(patch.lon)) { next.lat = patch.lat; next.lon = patch.lon; }
   for (const field of ['sections', 'products']) {
     for (const [key, slot] of Object.entries(patch[field] || {})) {

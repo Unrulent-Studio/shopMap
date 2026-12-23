@@ -192,62 +192,76 @@ test('store search: names, links, and a second source when the first is busy', a
   await assert.rejects(nearbyStores({ lat: 52, lon: 5 }, 1000, net([])), /not answering/);
 });
 
-test('a store rearranged on tiles: spots, walking around shelves, and validation', async () => {
+test('a store rearranged on tiles: aisles carry the spots, shelves are walked around', async () => {
   const { fromAisles, cleanTiles, changeElement, addElement, removeElement, resizeStore, tileSpots } = await import('../../custom_components/shopmap/app/core/tiles.js');
-  const { allSlots, isValidSlot, slotLabel, endpoints: ends, walk } = await import('../../custom_components/shopmap/app/core/layout.js');
+  const { allSlots, isValidSlot, slotLabel, slotPoint: point, endpoints: ends, walk } = await import('../../custom_components/shopmap/app/core/layout.js');
   const simple = applyPatch(newLayout('x-1', 'X', { entrance: 'left', aisles: 4 }), { sections: { dairy: 'w2', frozen: 'a4-m,a2-f' } });
   const tiles = fromAisles(simple);
-  assert.deepEqual([tiles.w, tiles.h, tiles.els.length], [9, 13, 5 + 4 + 2]);
+  // Shelf one tile, aisle two tiles: the proportions of the simple map.
+  assert.deepEqual([tiles.w, tiles.h], [13, 14]);
+  assert.deepEqual(tiles.els.filter((e) => e.t === 's').map((e) => e.x), [0, 3, 6, 9, 12]);
+  assert.deepEqual(tiles.els.filter((e) => e.t === 'l').map((e) => [e.n, e.x, e.w]), [[1, 1, 2], [2, 4, 2], [3, 7, 2], [4, 10, 2]]);
   assert.deepEqual(cleanTiles(tiles), tiles);
   const store = applyPatch(simple, { tiles });
+  const index = (t, n) => tiles.els.findIndex((e) => e.t === t && e.n === n);
+  const firstShelf = tiles.els.findIndex((e) => e.t === 's' && e.x === 3);
 
-  // Everything placed on the aisle map is still valid and reachable.
+  // The spots are the same ones as on the aisle map, so what was placed stays valid.
+  assert.deepEqual(allSlots(store).sort(), allSlots(simple).sort());
   assert.ok(isValidSlot(store, 'w2') && isValidSlot(store, 'a4-m') && !isValidSlot(store, 'a9-m'));
-  assert.equal(allSlots(store).length, 5 * 3 + 4);
-  assert.equal(slotLabel('a4-m', store), 'Shelf 4, middle');
+  assert.equal(slotLabel('a4-m', store), 'Aisle 4, middle');
   assert.equal(slotLabel('w2', store), 'Area 2');
+  // You stand inside the aisle or the area, never on a shelf.
+  const onShelf = (p, t = tiles) => t.els.some((e) => e.t === 's' && p.x >= e.x && p.x < e.x + e.w && p.y >= e.y && p.y < e.y + e.h);
+  for (const slot of allSlots(store)) assert.ok(!onShelf(point(slot, store)), slot);
+  assert.deepEqual([point('a4-m', store).x, point('a4-m', store).y], [10, 7]);
+  assert.deepEqual([point('a4-f', store).y, point('a4-b', store).y], [10, 4]);
+
   const items = [{ name: 'Milch', section: 'dairy' }, { name: 'Erbsen', section: 'frozen' }];
   const plan = planRoute(store, items);
   assert.deepEqual(plan.stops.map((s) => s.slot).sort(), ['a4-m', 'w2']);
   assert.ok(plan.metres > 20 && plan.metres < 120);
-  // The walk never crosses a shelf.
-  const shelf = (p) => tiles.els.some((e) => e.t !== 'i' && e.t !== 'o' && p.x >= e.x && p.x < e.x + e.w && p.y >= e.y && p.y < e.y + e.h);
   const path = walk(store, ends(store).entrance, plan.stops[0].point);
-  assert.ok(path.length > 3 && !path.some(shelf));
+  assert.ok(path.length > 3 && !path.some((p) => onShelf(p)));
   for (let i = 1; i < path.length; i++) assert.equal(Math.abs(path[i].x - path[i - 1].x) + Math.abs(path[i].y - path[i - 1].y), 1);
 
-  // A passage through a shelf shortens the way to the next aisle.
-  const far = (t) => distance({ tiles: t }, { x: 1, y: 6 }, { x: 3, y: 6 });
-  const shelf2 = tiles.els.findIndex((e) => e.t === 's' && e.n === 2);
-  assert.equal(far(tiles), 2 * (5 + 2 + 5));
-  assert.equal(far(changeElement(tiles, shelf2, { gap: true })), 2 * 2);
+  // Around a shelf, or through a passage in it.
+  const far = (t) => Math.round(distance({ tiles: t }, { x: 2, y: 7 }, { x: 4, y: 7 }) / distance({ tiles: t }, { x: 1, y: 7 }, { x: 2, y: 7 }));
+  assert.equal(far(tiles), 5 + 2 + 5);
+  assert.equal(far(changeElement(tiles, firstShelf, { gap: true })), 2);
+  // An area can be walked through, however big it is.
+  const big = changeElement(tiles, index('a', 1), { w: 2, h: 3 });
+  assert.equal(distance({ tiles: big }, { x: 1, y: 0 }, { x: 1, y: 2 }), distance({ tiles }, { x: 1, y: 0 }, { x: 1, y: 2 }));
+  assert.deepEqual([point('w1', { tiles: big }).x, point('w1', { tiles: big }).y], [1, 1]);
 
-  // Moving the checkout next to the entrance and stretching it changes where the route ends.
+  // Moving and stretching the checkout changes where the route ends.
   const out = tiles.els.findIndex((e) => e.t === 'o');
-  const moved = changeElement(tiles, out, { x: 2, w: 3 });
-  assert.deepEqual(ends({ tiles: moved }).checkout, { x: 3, y: 12 });
+  assert.deepEqual(ends({ tiles: changeElement(tiles, out, { x: 4, w: 5 }) }).checkout, { x: 6, y: 13 });
   // Nothing may overlap or leave the store.
-  assert.equal(changeElement(tiles, out, { x: 1 }), null);
-  assert.equal(changeElement(tiles, shelf2, { w: 3 }), null);
-  assert.equal(changeElement(tiles, shelf2, { y: 9 }), null);
-  assert.equal(resizeStore(tiles, 8, 13), null);
-  assert.equal(resizeStore(tiles, 12, 14).w, 12);
+  assert.equal(changeElement(tiles, out, { x: 2 }), null);
+  assert.equal(changeElement(tiles, firstShelf, { w: 2 }), null);
+  assert.equal(changeElement(tiles, firstShelf, { y: 9 }), null);
+  assert.equal(resizeStore(tiles, 12, 14), null);
+  assert.equal(resizeStore(tiles, 16, 15).w, 16);
 
-  // A removed shelf takes its spots with it; guesses and own entries pointing there no longer route.
-  const without = applyPatch(store, { tiles: removeElement(tiles, tiles.els.findIndex((e) => e.t === 's' && e.n === 4)) });
+  // A removed aisle takes its spots with it; what pointed there no longer routes.
+  const without = applyPatch(store, { tiles: removeElement(tiles, index('l', 4)) });
   assert.equal(locate(without, items[1]).slot, 'a2-f');
-  const bigger = addElement(resizeStore(tiles, 12, 13), 's');
-  assert.equal(bigger.els.at(-1).n, 6);
-  assert.ok(tileSpots(bigger).has('a6-m'));
   for (const item of [{ name: 'Brot', section: 'bread' }, { name: 'Bier', section: 'alcohol' }]) assert.doesNotThrow(() => planRoute(without, [item]));
+  const more = addElement(resizeStore(tiles, 16, 14), 'l');
+  assert.deepEqual([more.els.at(-1).n, more.els.at(-1).w], [5, 2]);
+  assert.ok(tileSpots(more).has('a5-m'));
+  assert.equal(addElement(resizeStore(tiles, 16, 14), 's').els.at(-1).n, undefined);
 
   // Bad maps from outside are refused as a whole; null goes back to the aisle map.
-  const el = { t: 's', n: 1, x: 0, y: 0, w: 1, h: 3 };
+  const el = { t: 'l', n: 1, x: 0, y: 0, w: 1, h: 3 };
   for (const bad of [{ w: 4, h: 9, els: [] }, { w: 9, h: 9, els: [{ ...el, x: 9 }] }, { w: 9, h: 9, els: [{ ...el, h: 10 }] }, { w: 9, h: 9, els: [el, { ...el, x: 3 }] },
-    { w: 9, h: 9, els: [{ ...el, t: 'z' }] }, { w: 9, h: 9, els: [{ ...el, n: 0 }] }, { w: 9.5, h: 9, els: [] }, 'x', []]) {
+    { w: 9, h: 9, els: [{ ...el, t: 'z' }] }, { w: 9, h: 9, els: [{ ...el, n: 0 }] }, { w: 9, h: 9, els: [{ ...el, t: 's' }] }, { w: 9.5, h: 9, els: [] }, 'x', []]) {
     assert.equal(cleanTiles(bad), null);
     assert.deepEqual(applyPatch(store, { tiles: bad }).tiles, tiles);
   }
   assert.equal(applyPatch(store, { tiles: null }).tiles, undefined);
   assert.deepEqual(mergePatches({ tiles }, { tiles: null }).tiles, null);
+  // A map saved by the first version of the editor (numbered shelves) falls back to the aisle map.
+  assert.equal(applyPatch({ ...store, tiles: { w: 9, h: 9, els: [{ ...el, t: 's' }] } }, {}).tiles, undefined);
 });

@@ -87,10 +87,11 @@ self-hosted, reads the same files.
 
 ### Stores that are not a row of aisles
 
-On the Store tab, **Rearrange the map** turns the map into tiles. Shelves, areas
-(a counter, the bakery, the produce corner), the entrance and the checkout can be
-dragged, stretched, turned, added and removed, and the route then follows the
-real walkways. Everything already placed on a shelf stays on it. Rearranged maps
+On the Store tab, **Rearrange the map** turns the map into tiles. Shelves are
+obstacles you walk around. Aisles and areas (a counter, the bakery, the produce
+corner) are where you stand, and they carry the products. All of them, plus the
+entrance and the checkout, can be dragged, stretched, turned, added and removed.
+Everything already placed in an aisle stays there. Rearranged maps
 cannot be shared with other shoppers yet.
 
 ## How the route is calculated

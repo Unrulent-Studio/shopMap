@@ -25,6 +25,8 @@ function read() {
   try { return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return structuredClone(defaults); }
 }
 export const state = read();
+// A map drawn with an older version of the tile editor goes back to the simple aisle map.
+for (const [id, layout] of Object.entries(state.stores)) if (layout.tiles) state.stores[id] = applyPatch(layout, {});
 export const save = () => localStorage.setItem(KEY, JSON.stringify(state));
 export const online = { server: false, homeAssistant: false, inbox: false, needsToken: false };
 
