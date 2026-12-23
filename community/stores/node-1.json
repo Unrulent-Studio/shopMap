@@ -1,0 +1,34 @@
+{
+ "id": "node-1",
+ "votes": {
+  "sections": {
+   "dairy": {
+    "w1": {
+     "u": [
+      "de6e7a51a9db"
+     ],
+     "t": "2026-12-23"
+    }
+   },
+   "bread": {
+    "a1-f": {
+     "u": [
+      "de6e7a51a9db"
+     ],
+     "t": "2026-12-23"
+    }
+   }
+  },
+  "products": {}
+ },
+ "name": "shopMap relay test",
+ "aisles": 6,
+ "entrance": "left",
+ "gap": false,
+ "updated": "2026-12-23",
+ "sections": {
+  "dairy": "w1",
+  "bread": "a1-f"
+ },
+ "products": {}
+}
