@@ -78,7 +78,9 @@ export function parseSlots(value) {
 const ownSlots = (layout, sectionId) => (parseSlots(layout.sections[sectionId]) || []).filter((s) => isValidSlot(layout, s));
 
 function templateSlot(layout, sectionId) {
-  const [u, zone] = chainOf(layout.name)?.at[sectionId] || sectionById[sectionId].at;
+  const at = chainOf(layout.name)?.at[sectionId] || sectionById[sectionId].at;
+  if (!at) return null;   // no usual place: wait until someone finds it
+  const [u, zone] = at;
   const fromLeft = layout.entrance === 'left' ? u : 1 - u;
   const aisle = 1 + Math.round(fromLeft * (layout.aisles - 1));
   return zone === 'w' ? `w${aisle}` : `a${aisle}-${zone}`;
@@ -167,7 +169,9 @@ export function applyPatch(layout, patch) {
   if (patch.checkout === 'same' || patch.checkout === 'opposite') next.checkout = patch.checkout;
   if (patch.tiles === null) delete next.tiles;
   else if (patch.tiles !== undefined && cleanTiles(patch.tiles)) next.tiles = cleanTiles(patch.tiles);
-  if (next.tiles && !cleanTiles(next.tiles)) delete next.tiles;   // drawn with an older version
+  // A map drawn with an older version of the editor is brought up to date, or dropped if it cannot be.
+  if (next.tiles?.els?.some?.((e) => e.t !== 'a' && e.t !== 'i' && e.t !== 'o' && e.z === undefined)) next.tiles = cleanTiles(next.tiles);
+  if ('tiles' in next && !cleanTiles(next.tiles)) delete next.tiles;
   if (Number.isFinite(patch.lat) && Number.isFinite(patch.lon)) { next.lat = patch.lat; next.lon = patch.lon; }
   for (const field of ['sections', 'products']) {
     for (const [key, slot] of Object.entries(patch[field] || {})) {

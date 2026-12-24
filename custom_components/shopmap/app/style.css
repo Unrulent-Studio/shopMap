@@ -108,9 +108,11 @@ pre { background: var(--card); border: 1px solid var(--line); border-radius: .5r
 .map.tiles .pin.next circle { stroke-width: .07; }
 .editing { touch-action: none; user-select: none; -webkit-user-select: none; max-height: 70vh; }
 .grid { stroke: var(--line); stroke-width: .03; }
-.piece { fill: var(--shelf); cursor: grab; } .piece.open { fill: transparent; } .piece.a { fill: color-mix(in srgb, var(--green) 28%, var(--card)); } .piece.i, .piece.o { fill: var(--tag); }
+.piece { fill: var(--shelf); cursor: grab; } .piece.a { fill: color-mix(in srgb, var(--green) 28%, var(--card)); } .piece.i, .piece.o { fill: var(--tag); }
 .piece.selected { stroke: var(--route); stroke-width: .14; }
 .map.tiles .piece-name { font-size: .42px; font-weight: 700; }
 .handle { fill: var(--route); stroke: var(--card); stroke-width: .08; cursor: nwse-resize; }
 .tools { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; } .tools p { flex: 1 0 100%; margin: 0; }
 .editor, .editor * { overflow-anchor: none; } .tools p { min-height: 3.2em; }
+.rearranging, .rearranging body { touch-action: pan-y; }
+.tools.zoom { margin: .5rem 0 0; justify-content: flex-end; }

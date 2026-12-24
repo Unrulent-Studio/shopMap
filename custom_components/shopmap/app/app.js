@@ -1,4 +1,4 @@
-import { SECTIONS, sectionById } from './core/sections.js';
+import { SECTIONS, classify, normalize, sectionById } from './core/sections.js';
 import { parseList } from './core/parse.js';
 import { MAX_AISLES, MAX_SPOTS, MIN_AISLES, UNKNOWN, isConfirmed, learnFound, learnMoved, parseSlots, sectionSlots, slotLabel, trust } from './core/layout.js';
 import { RELAY_URL, contribution, isShareable, shareUrl } from './core/community.js';
@@ -268,11 +268,12 @@ let editor = null;   // the open "rearrange" screen, kept so a redraw does not l
 
 function editView(layout) {
   editor ??= tileEditor(layout.tiles || fromAisles(layout));
-  const leave = (patch) => { editor = null; if (patch) { state.custom[layout.id] = true; patchStore(patch); } render(); };
+  document.documentElement.classList.add('rearranging');   // no page zoom while the map itself zooms
+  const leave = (patch) => { editor = null; document.documentElement.classList.remove('rearranging'); if (patch) { state.custom[layout.id] = true; patchStore(patch); } render(); };
   return [
     h('header', { class: 'top' }, h('div', {}, h('h1', {}, 'Rearrange'), h('p', { class: 'sub' }, layout.name)),
       h('button', { class: 'quiet', onclick: () => leave() }, 'Cancel')),
-    h('p', {}, 'Make the map look like the store. The floor between the shelves is the aisles. Afterwards you say what is on each side of a shelf by tapping the band next to it.'),
+    h('p', {}, 'Make the map look like the store. The floor between the shelves is the aisles. Each side of a shelf holds one group of products, so use a new shelf wherever the products change. Afterwards, tap the band next to a shelf to say what is there.'),
     editor.node,
     h('button', { class: 'primary', onclick: () => leave({ tiles: editor.value() }) }, 'Done'),
     layout.tiles && h('button', { class: 'quiet end', onclick: () => leave({ tiles: null }) }, 'Go back to the simple aisle map'),
@@ -295,7 +296,7 @@ function storeView() {
       h('button', { class: 'quiet', onclick: () => findSheet(() => show('store')) }, 'Change')),
     h('p', {}, `Faded symbols are guesses from a typical ${chainOf(layout.name)?.label || 'supermarket'}. Tap a spot to say what is really there. Shopping confirms the rest.`),
     drawMap(layout, { onSlot: slotSheet }),
-    h('button', { class: 'secondary wide', onclick: () => { editor = tileEditor(layout.tiles || fromAisles(layout)); render(); } }, 'Rearrange the map'),
+    h('button', { class: 'secondary wide', onclick: () => { editor = tileEditor(layout.tiles || fromAisles(layout)); render(); window.scrollTo(0, 0); } }, 'Rearrange the map'),
     h('div', { class: 'settings' }, layout.tiles ? [] : [
       h('div', {}, h('span', {}, 'Aisles'), h('div', { class: 'stepper' },
         h('button', { 'aria-label': 'Fewer aisles', disabled: layout.aisles <= MIN_AISLES, onclick: () => edit({ aisles: layout.aisles - 1 }) }, '−'),
@@ -340,12 +341,25 @@ function slotSheet(slot) {
     }
     patchStore({ sections }); closeSheet(); render();
   }
-  openSheet(slotLabel(slot, layout), h('p', {}, 'What is here? Tap a guess once to confirm it, twice to remove it. A section can be in up to three spots.'),
-    h('div', { class: 'choices' }, SECTIONS.slice().sort((a, b) => (now.get(a.id) === 'no') - (now.get(b.id) === 'no')).map((s) => {
+  // Too many sections to show at once: what is here, a few likely ones, and a search for the rest.
+  const list = h('div', { class: 'choices' });
+  const search = h('input', { type: 'search', placeholder: 'Search: flowers, olive oil, Zeitung…', 'aria-label': 'Search for a section or a product' });
+  const unplaced = SECTIONS.filter((s) => before(s) === 'no' && trust(layout, s.id) < 2 && s.id !== 'offers');
+  function show() {
+    const q = normalize(search.value), hit = q && classify(q);
+    const here = SECTIONS.filter((s) => before(s) !== 'no' || now.get(s.id) === 'yes');
+    const found = q ? SECTIONS.filter((s) => s.id === hit || normalize(s.label).includes(q) || s.words.some((w) => w.startsWith(q))) : unplaced.slice(0, 8);
+    const shown = [...new Set([...here, ...found.slice(0, 12)])];
+    list.replaceChildren(...shown.map((s) => {
       const b = h('button', { onclick: () => { now.set(s.id, now.get(s.id) === 'yes' ? 'no' : 'yes'); paint(b, s); } });
       paint(b, s);
       return b;
-    })),
+    }), ...(q && !found.length ? [h('p', { class: 'sub' }, 'No section fits that. Try a product name, like "olive oil".')] : []));
+  }
+  search.addEventListener('input', show);
+  show();
+  openSheet(slotLabel(slot, layout), h('p', {}, 'What is here? Tap a guess once to confirm it, twice to remove it.'),
+    search, list,
     h('button', { class: 'primary', onclick: save }, 'Save'));
 }
 

@@ -31,7 +31,7 @@ name and coordinates, its shape, and where product groups are.
 - Your shopping list is never included.
 - Product names are included only if they are common grocery words from the
   app's built-in list. Anything you typed freely, and everything from the
-  toiletries and baby sections, stays on your device.
+  toiletries, health, make-up and baby sections, stays on your device.
 - Shared maps become part of the public community data in this repository.
 
 There are two ways a map can travel:

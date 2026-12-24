@@ -17,7 +17,7 @@ export const TITLE = 'Store map: ';
 export const RELAY_URL = 'https://shopmap-relay.unrulent.com/';
 const FRESH_DAYS = 180;
 // Product names in these sections can say something about a person, so they are never shared.
-const PRIVATE_SECTIONS = new Set(['hygiene', 'baby']);
+const PRIVATE_SECTIONS = new Set(['hygiene', 'health', 'cosmetics', 'baby']);
 
 /** Only stores with an OpenStreetMap id can be shared: the id is how others find the map. */
 export const isShareable = (id) => /^(node|way|relation)-\d{1,15}$/.test(id || '');

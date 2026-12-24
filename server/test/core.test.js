@@ -8,12 +8,12 @@ import { nearbyStores, parseCoordinates, searchStores } from '../../custom_compo
 
 test('classifies German, English and Dutch items', () => {
   const cases = {
-    Milch: 'dairy', Vollkornbrot: 'bread', Basmatireis: 'pasta', Reis: 'pasta', Eis: 'frozen', Vanilleeis: 'frozen', Eier: 'eggs', 'Bio Eier': 'eggs',
-    Tomaten: 'produce', Tomatenmark: 'canned', 'Passierte Tomaten': 'canned', Milchschokolade: 'sweets', 'Joghurt Erdbeere': 'dairy',
-    'Orange juice': 'drinks', Apfelsaft: 'drinks', 'TK Spinat': 'frozen', 'Frozen peas': 'frozen', 'Peanut butter': 'breakfast',
-    'Coconut milk': 'world', Hafermilch: 'drinks', Zahnpasta: 'hygiene', Toilettenpapier: 'household', Katzenfutter: 'pet',
+    Milch: 'dairy', Vollkornbrot: 'bread', Basmatireis: 'pasta', Reis: 'pasta', Eis: 'icecream', Vanilleeis: 'icecream', Eier: 'eggs', 'Bio Eier': 'eggs',
+    Tomaten: 'produce', Tomatenmark: 'canned', 'Passierte Tomaten': 'canned', Milchschokolade: 'sweets', 'Joghurt Erdbeere': 'yogurt',
+    'Orange juice': 'juice', Apfelsaft: 'juice', 'TK Spinat': 'frozen', 'Frozen peas': 'frozen', 'Peanut butter': 'breakfast',
+    'Coconut milk': 'world', Hafermilch: 'juice', Zahnpasta: 'hygiene', Toilettenpapier: 'paper', Katzenfutter: 'pet',
     Rinderhackfleisch: 'meat', Hähnchenbrustfilet: 'meat', Frischkäse: 'cheese', Pindakaas: 'breakfast', Kipfilet: 'meat', 'Hagelslag': 'breakfast',
-    Olivenöl: 'sauces', 'Sour cream': 'dairy', Bananen: 'produce', Fischstäbchen: 'frozen', Apples: 'produce', Kaffeefilter: 'coffee',
+    Olivenöl: 'oil', 'Sour cream': 'dairy', Bananen: 'produce', Fischstäbchen: 'frozen', Apples: 'produce', Kaffeefilter: 'coffee',
     'Chicken breast': 'meat', Kartoffelchips: 'snacks', Mineralwasser: 'drinks', Sonnencreme: 'hygiene', Schlagsahne: 'dairy', Butterkäse: 'cheese',
     Blorptang: null,
   };
@@ -71,7 +71,7 @@ const items = (...names) => names.map((name) => ({ id: name, name, section: clas
 
 test('frozen goods are picked last, and the setting matters', () => {
   // Freezer right at the entrance: shortest walk takes it first.
-  const layout = applyPatch(newLayout('x-1', 'X', { entrance: 'left' }), { sections: { frozen: 'a1-f' } });
+  const layout = applyPatch(newLayout('x-1', 'X', { entrance: 'left' }), { sections: { icecream: 'a1-f' } });
   const list = items('Eis', 'Milch', 'Nudeln', 'Bier', 'Bananen');
   const order = (cold) => planRoute(layout, list, { cold }).stops.map((s) => s.items.map((i) => i.name)).flat();
   assert.notEqual(order('off').at(-1), 'Eis');
@@ -192,32 +192,32 @@ test('store search: names, links, and a second source when the first is busy', a
   await assert.rejects(nearbyStores({ lat: 52, lon: 5 }, 1000, net([])), /not answering/);
 });
 
-test('a store rearranged on tiles: products sit on the floor along each side of a shelf', async () => {
+test('a store rearranged on tiles: each side of a shelf is one spot on the floor', async () => {
   const { fromAisles, cleanTiles, changeElement, addElement, removeElement, resizeStore, tileSpots } = await import('../../custom_components/shopmap/app/core/tiles.js');
-  const { allSlots, isValidSlot, slotLabel, slotPoint: point, endpoints: ends, walk } = await import('../../custom_components/shopmap/app/core/layout.js');
+  const { allSlots, isValidSlot, slotPoint: point, endpoints: ends, walk } = await import('../../custom_components/shopmap/app/core/layout.js');
   const simple = applyPatch(newLayout('x-1', 'X', { entrance: 'left', aisles: 4 }), { sections: { dairy: 'w2', frozen: 'a4-m,a2-f' } });
   const tiles = fromAisles(simple);
-  // Shelf one tile, two tiles of floor: the proportions of the simple map. Only shelves, areas and doors exist.
+  // Shelf one tile, two tiles of floor. A row of shelving is three shelves: back, middle, front.
   assert.deepEqual([tiles.w, tiles.h], [13, 14]);
-  assert.deepEqual(tiles.els.filter((e) => e.t === 's').map((e) => [e.x, e.a, e.b]), [[0, 9, 1], [3, 5, 2], [6, 6, 3], [9, 7, 4], [12, 8, 10]]);
+  assert.deepEqual(tiles.els.filter((e) => e.t === 's' && e.z === 'm').map((e) => [e.x, e.y, e.h, e.a, e.b]), [[0, 6, 3, 9, 1], [3, 6, 3, 5, 2], [6, 6, 3, 6, 3], [9, 6, 3, 7, 4], [12, 6, 3, 8, 10]]);
   assert.deepEqual([...new Set(tiles.els.map((e) => e.t))].sort(), ['a', 'i', 'o', 's']);
   assert.deepEqual(cleanTiles(tiles), tiles);
   const store = applyPatch(simple, { tiles });
-  const shelf = (x, t = tiles) => t.els.findIndex((e) => e.t === 's' && e.x === x);
+  const shelf = (x, z = 'm', t = tiles) => t.els.findIndex((e) => e.t === 's' && e.x === x && e.z === z);
 
   // Every spot of the aisle map still exists; the other side of each aisle is new.
   for (const slot of allSlots(simple)) assert.ok(isValidSlot(store, slot), slot);
   assert.equal(allSlots(store).length, 4 * 3 * 2 + 4);
-  // The outer sides of the two wall shelves have no floor, so no spots.
+  // The outer sides of the two wall rows have no floor, so no spots.
   assert.ok(!isValidSlot(store, 'a9-m') && !isValidSlot(store, 'a10-m'));
-  assert.equal(slotLabel('a4-m', store), 'Shelf side 4, middle');
-  assert.equal(slotLabel('w2', store), 'Area 2');
-  // Aisle 4 is the floor at x 10 and 11: side 4 is its left tile, side 8 (the next shelf) its right tile.
+  // Aisle 4 is the floor at x 10 and 11: side 4 is its left tile, side 8 (the next row) its right tile.
   assert.deepEqual([point('a4-m', store).x, point('a4-m', store).y], [10, 7]);
   assert.deepEqual([point('a8-m', store).x, point('a8-m', store).y], [11, 7]);
   assert.deepEqual([point('a4-f', store).y, point('a4-b', store).y], [10, 4]);
   const onShelf = (p, t = tiles) => t.els.some((e) => e.t === 's' && p.x >= e.x && p.x < e.x + e.w && p.y >= e.y && p.y < e.y + e.h);
   for (const slot of allSlots(store)) assert.ok(!onShelf(point(slot, store)), slot);
+  // One spot per side: its tiles run the whole length of the shelf and nowhere else.
+  assert.deepEqual(tileSpots(tiles).get('a4-m').cells, [[10, 6], [10, 7], [10, 8]]);
 
   const items = [{ name: 'Milch', section: 'dairy' }, { name: 'Erbsen', section: 'frozen' }];
   const plan = planRoute(store, items);
@@ -227,10 +227,16 @@ test('a store rearranged on tiles: products sit on the floor along each side of 
   assert.ok(path.length > 3 && !path.some((p) => onShelf(p)));
   for (let i = 1; i < path.length; i++) assert.equal(Math.abs(path[i].x - path[i - 1].x) + Math.abs(path[i].y - path[i - 1].y), 1);
 
-  // Around a shelf, or through a passage in it.
+  // Around a row of shelving, or through a passage: a passage is simply floor between two shelves.
   const far = (t) => Math.round(distance({ tiles: t }, { x: 2, y: 7 }, { x: 4, y: 7 }) / distance({ tiles: t }, { x: 1, y: 7 }, { x: 2, y: 7 }));
   assert.equal(far(tiles), 5 + 2 + 5);
-  assert.equal(far(changeElement(tiles, shelf(3), { gap: true })), 2);
+  const open = changeElement(tiles, shelf(3), { h: 2 });
+  assert.equal(far(open), 1 + 2 + 1);
+  // The spots beside a passage end where their shelf ends.
+  assert.deepEqual(tileSpots(open).get('a2-m').cells, [[4, 6], [4, 7]]);
+  const cross = fromAisles({ ...simple, gap: true });
+  assert.ok(far(cross) < far(tiles));
+  for (const slot of allSlots(simple)) assert.ok(tileSpots(cross).has(slot), slot);
   // An area can be walked through, however big it is.
   const area1 = tiles.els.findIndex((e) => e.t === 'a' && e.n === 1);
   const big = changeElement(tiles, area1, { w: 2, h: 3 });
@@ -242,8 +248,8 @@ test('a store rearranged on tiles: products sit on the floor along each side of 
   assert.deepEqual([point('a3-m', { tiles: moved }).x, point('a6-m', { tiles: moved }).x], [8, 6]);
   const close = { tiles: changeElement(tiles, shelf(6), { x: 4 }) };
   assert.ok(!isValidSlot(close, 'a6-m') && isValidSlot(close, 'a3-m') && isValidSlot(close, 'a5-m'));
-  const turned = { tiles: changeElement(removeElement(tiles, shelf(6)), shelf(9) - 1, { x: 5, y: 6, w: 5, h: 1 }) };
-  assert.deepEqual([point('a7-m', turned).y, point('a4-m', turned).y, point('a4-f', turned).x, point('a4-b', turned).x], [5, 7, 5, 9]);
+  const turned = { tiles: changeElement(tiles, shelf(6, 'f'), { x: 4, y: 12, w: 5, h: 1 }) };
+  assert.deepEqual([point('a6-f', turned).y, point('a3-f', turned).y, point('a3-f', turned).x], [11, 13, 6]);
 
   // Moving and stretching the checkout changes where the route ends.
   const out = tiles.els.findIndex((e) => e.t === 'o');
@@ -251,24 +257,23 @@ test('a store rearranged on tiles: products sit on the floor along each side of 
   // Nothing may overlap or leave the store.
   assert.equal(changeElement(tiles, out, { x: 2 }), null);
   assert.equal(changeElement(tiles, shelf(3), { w: 4 }), null);
-  assert.equal(changeElement(tiles, shelf(3), { y: 9 }), null);
+  assert.equal(changeElement(tiles, shelf(3), { h: 4 }), null);
   assert.equal(resizeStore(tiles, 12, 14), null);
   assert.equal(resizeStore(tiles, 16, 15).w, 16);
 
   // A removed shelf takes its spots with it; what pointed there no longer routes.
   const without = applyPatch(store, { tiles: removeElement(tiles, shelf(9)) });
   assert.equal(locate(without, items[1]).slot, 'a2-f');
-  for (const item of [{ name: 'Brot', section: 'bread' }, { name: 'Bier', section: 'alcohol' }]) assert.doesNotThrow(() => planRoute(without, [item]));
+  for (const item of [{ name: 'Brot', section: 'bread' }, { name: 'Bier', section: 'alcohol' }, { name: 'Zeitung', section: 'magazines' }]) assert.doesNotThrow(() => planRoute(without, [item]));
   const more = addElement(resizeStore(tiles, 16, 14), 's');
-  assert.deepEqual([more.els.at(-1).a, more.els.at(-1).b], [11, 12]);
-  assert.ok(tileSpots(more).has('a12-m'));
+  assert.deepEqual([more.els.at(-1).a, more.els.at(-1).b, more.els.at(-1).z], [11, 12, 'm']);
+  assert.ok(tileSpots(more).has('a12-m') && !tileSpots(more).has('a12-f'));
   assert.equal(addElement(tiles, 'a').els.at(-1).n, 5);
 
   // Bad maps from outside are refused as a whole; null goes back to the aisle map.
-  const el = { t: 's', a: 1, b: 2, x: 0, y: 0, w: 1, h: 3 };
+  const el = { t: 's', a: 1, b: 2, z: 'm', x: 0, y: 0, w: 1, h: 3 };
   for (const bad of [{ w: 4, h: 9, els: [] }, { w: 9, h: 9, els: [{ ...el, x: 9 }] }, { w: 9, h: 9, els: [{ ...el, h: 10 }] }, { w: 9, h: 9, els: [el, { ...el, x: 3, a: 3 }] },
-    { w: 9, h: 9, els: [{ ...el, t: 'z' }] }, { w: 9, h: 9, els: [{ ...el, a: 0 }] }, { w: 9, h: 9, els: [{ ...el, b: 1 }] }, { w: 9.5, h: 9, els: [] }, 'x', [],
-    // Maps saved by the first two editor versions: numbered shelves, and aisle elements.
+    { w: 9, h: 9, els: [{ ...el, t: 'z' }] }, { w: 9, h: 9, els: [{ ...el, a: 0 }] }, { w: 9, h: 9, els: [{ ...el, b: 1 }] }, { w: 9, h: 9, els: [{ ...el, z: 'q' }] }, { w: 9.5, h: 9, els: [] }, 'x', [],
     { w: 9, h: 9, els: [{ t: 's', n: 1, x: 0, y: 0, w: 1, h: 3 }] }, { w: 9, h: 9, els: [{ t: 'l', n: 1, x: 0, y: 0, w: 2, h: 3 }] }]) {
     assert.equal(cleanTiles(bad), null);
     assert.deepEqual(applyPatch(store, { tiles: bad }).tiles, tiles);
@@ -276,4 +281,29 @@ test('a store rearranged on tiles: products sit on the floor along each side of 
   }
   assert.equal(applyPatch(store, { tiles: null }).tiles, undefined);
   assert.deepEqual(mergePatches({ tiles }, { tiles: null }).tiles, null);
+
+  // A map from the previous editor (one long shelf with three spots per side) is cut into three shelves, keeping every spot.
+  const old = { w: 9, h: 12, els: [{ t: 's', a: 1, b: 2, x: 3, y: 1, w: 1, h: 9, gap: true }, { t: 's', a: 3, b: 4, x: 5, y: 11, w: 2, h: 1 }, { t: 'a', n: 1, x: 0, y: 0, w: 2, h: 1 }] };
+  const kept = applyPatch({ ...store, tiles: old }, {}).tiles;
+  assert.deepEqual(kept.els.filter((e) => e.t === 's').map((e) => [e.z, e.x, e.y, e.w, e.h]), [['f', 3, 7, 1, 3], ['m', 3, 4, 1, 3], ['b', 3, 1, 1, 3], ['f', 5, 11, 1, 1], ['b', 6, 11, 1, 1]]);
+  assert.deepEqual([...tileSpots(kept).keys()].filter((k) => /^a[12]-/.test(k)).sort(), ['a1-b', 'a1-f', 'a1-m', 'a2-b', 'a2-f', 'a2-m']);
+  assert.deepEqual(cleanTiles(kept), kept);
+});
+
+test('more sections: split ones classify apart, niche ones are not guessed, private ones are not shared', async () => {
+  const { SECTIONS, sectionById } = await import('../../custom_components/shopmap/app/core/sections.js');
+  const { sectionSlots } = await import('../../custom_components/shopmap/app/core/layout.js');
+  const { contribution } = await import('../../custom_components/shopmap/app/core/community.js');
+  const cases = { Olijfolie: 'oil', Balsamico: 'oil', Paprikapulver: 'spices', Zout: 'spices', Ketchup: 'sauces', Tulpen: 'flowers', Bloemen: 'flowers', Zeitung: 'magazines', Tijdschrift: 'magazines',
+    Rotwein: 'wine', Bier: 'alcohol', Cashew: 'nuts', Chips: 'snacks', Croissant: 'bakery', Brot: 'bread', Batterien: 'kitchen', Spülmittel: 'household', Küchenrolle: 'paper',
+    Pflaster: 'health', Mascara: 'cosmetics', Pfand: 'bottles', Kwark: 'yogurt', Butter: 'dairy', 'Tiefkühl Spinat': 'frozen', Magnum: 'icecream', Sokken: 'clothing' };
+  assert.deepEqual(Object.fromEntries(Object.keys(cases).map((k) => [k, classify(k)])), cases);
+  assert.ok(SECTIONS.length >= 45 && new Set(SECTIONS.map((s) => s.icon)).size >= 44);
+  const fresh = newLayout('node-1', 'X');
+  assert.deepEqual(sectionSlots(fresh, 'magazines').length, 1);
+  assert.deepEqual(sectionSlots(fresh, 'clothing'), []);
+  assert.equal(locate(fresh, { name: 'Sokken', section: 'clothing' }).slot, null);
+  assert.equal(sectionById.icecream.cold, 1);
+  const mine = applyPatch(fresh, { sections: { flowers: 'a1-f' }, products: { pflaster: 'a2-m', mascara: 'a2-m', tulpen: 'a1-f' } });
+  assert.deepEqual(contribution(mine).products, { tulpen: 'a1-f' });
 });

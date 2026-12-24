@@ -1,48 +1,63 @@
 // A store drawn on a grid of tiles, for stores that are not a plain row of aisles.
 //
 // layout.tiles = { w, h, els: [{ t, x, y, w, h, ... }] }. Kinds of element (t):
-//   's' shelf  - you walk around it. Its two long sides are numbered (a, b), and
-//                the floor along each side is where its products are picked: the
-//                spots a{number}-f|m|b for the front, middle and back of that side.
-//                gap: a passage through its middle.
+//   's' shelf  - you walk around it. The floor along each of its two long sides
+//                is one spot, where the products of that side are picked. A side
+//                is named by a number and a letter: sides a and b carry the
+//                numbers, z the letter, giving the spots a{a}-{z} and a{b}-{z}.
+//                A long row of shelving with changing products is several shelves.
 //   'a' area   - numbered n; one spot, w{n} (a counter, the bakery, the produce
 //                corner). You can walk through it.
 //   'i' entrance, 'o' checkout.
 // Aisles are not drawn: they are simply the floor left between the shelves.
-// Spots keep the names of the simple aisle map, so everything learned about a
-// store stays valid when its map is rearranged.
+// Spots keep the names of the simple aisle map (aisle 3, middle = a3-m), so
+// everything learned about a store stays valid when its map is rearranged.
 export const TILE = 1.4;          // metres
-export const MIN_SIDE = 5, MAX_SIDE = 48, MAX_ELEMENTS = 100, MAX_NUMBER = 99;
+export const MIN_SIDE = 5, MAX_SIDE = 48, MAX_ELEMENTS = 240, MAX_NUMBER = 99;
 const KINDS = new Set(['s', 'a', 'i', 'o']);
+const LETTERS = ['f', 'm', 'b'];
 const int = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+const upright = (el) => el.h >= el.w;
+
+// A shelf from the first editor versions had three spots along each side: cut it into three shelves.
+function cut(e) {
+  const len = Math.max(e.w, e.h), letters = len === 1 ? ['m'] : len === 2 ? ['f', 'b'] : LETTERS;
+  return letters.map((z, i) => {
+    const from = Math.floor((i * len) / letters.length), size = Math.floor(((i + 1) * len) / letters.length) - from;
+    // The front of an upright shelf was its lower end, of a lying one its left end.
+    return upright(e) ? { t: 's', a: e.a, b: e.b, z, x: e.x, y: e.y + e.h - from - size, w: e.w, h: size } : { t: 's', a: e.a, b: e.b, z, x: e.x + from, y: e.y, w: size, h: e.h };
+  });
+}
 
 /** Check a tile map from outside; returns a clean copy, or null if it is not one. */
 export function cleanTiles(raw) {
-  if (!raw || typeof raw !== 'object' || !int(raw.w, MIN_SIDE, MAX_SIDE) || !int(raw.h, MIN_SIDE, MAX_SIDE)) return null;
-  if (!Array.isArray(raw.els) || raw.els.length > MAX_ELEMENTS) return null;
+  if (!raw || typeof raw !== 'object' || !int(raw.w, MIN_SIDE, MAX_SIDE) || !int(raw.h, MIN_SIDE, MAX_SIDE) || !Array.isArray(raw.els)) return null;
   const els = [], seen = new Set();
-  const fresh = (key, n) => int(n, 1, MAX_NUMBER) && !seen.has(key + n) && !!seen.add(key + n);
+  const fresh = (key) => !seen.has(key) && !!seen.add(key);
   for (const e of raw.els) {
     if (!e || !KINDS.has(e.t) || !int(e.x, 0, raw.w - 1) || !int(e.y, 0, raw.h - 1) || !int(e.w, 1, raw.w - e.x) || !int(e.h, 1, raw.h - e.y)) return null;
     const el = { t: e.t, x: e.x, y: e.y, w: e.w, h: e.h };
-    if (e.t === 'a') { if (!fresh('a', e.n)) return null; el.n = e.n; }
-    if (e.t === 's') {
-      if (!fresh('s', e.a) || !fresh('s', e.b)) return null;   // also refuses maps from the first editor versions
-      Object.assign(el, { a: e.a, b: e.b }, e.gap === true && { gap: true });
+    if (e.t === 'a') { if (!int(e.n, 1, MAX_NUMBER) || !fresh(`w${e.n}`)) return null; els.push({ ...el, n: e.n }); continue; }
+    if (e.t !== 's') { els.push(el); continue; }
+    if (!int(e.a, 1, MAX_NUMBER) || !int(e.b, 1, MAX_NUMBER)) return null;
+    for (const piece of e.z === undefined ? cut(e) : [{ ...el, a: e.a, b: e.b, z: e.z }]) {
+      if (!LETTERS.includes(piece.z) || !fresh(`a${piece.a}-${piece.z}`) || !fresh(`a${piece.b}-${piece.z}`)) return null;
+      els.push(piece);
     }
-    els.push(el);
   }
-  return { w: raw.w, h: raw.h, els };
+  return els.length > MAX_ELEMENTS ? null : { w: raw.w, h: raw.h, els };
 }
 
 /**
  * The simple aisle map as tiles: shelves one tile thick, two tiles of floor between them.
- * What was "aisle k" becomes the side of the shelf on its left, which keeps the number k.
+ * Each row of shelving is three shelves (back, middle, front). What was "aisle k" becomes
+ * the side of the row on its left, which keeps the number k. A cross-aisle is real floor.
  */
 export function fromAisles({ aisles: n, entrance, checkout, gap }) {
   const els = [], at = (k) => 3 * (k - 1) + 1;
+  const rows = gap ? [['b', 3, 3], ['m', 6, 2], ['f', 9, 3]] : [['b', 3, 3], ['m', 6, 3], ['f', 9, 3]];
   for (let j = 0; j <= n; j++) {
-    els.push({ t: 's', a: j ? n + j : 2 * n + 1, b: j < n ? j + 1 : 2 * n + 2, x: 3 * j, y: 3, w: 1, h: 9, ...(gap && j > 0 && j < n && { gap: true }) });
+    for (const [z, y, h] of rows) els.push({ t: 's', a: j ? n + j : 2 * n + 1, b: j < n ? j + 1 : 2 * n + 2, z, x: 3 * j, y, w: 1, h });
   }
   for (let k = 1; k <= n; k++) els.push({ t: 'a', n: k, x: at(k), y: 0, w: 2, h: 1 });
   const left = entrance === 'left';
@@ -51,21 +66,18 @@ export function fromAisles({ aisles: n, entrance, checkout, gap }) {
   return { w: 3 * n + 1, h: 14, els };
 }
 
-const ZONES = { 1: ['m'], 2: ['f', 'b'] };
-const zonesOf = (el) => ZONES[Math.max(el.w, el.h)] || ['f', 'm', 'b'];
-const upright = (el) => el.h >= el.w;
-const gapIndex = (el) => (el.gap && Math.max(el.w, el.h) >= 3 ? Math.floor(Math.max(el.w, el.h) / 2) : -1);
-const along = (el, x, y) => (upright(el) ? el.y + el.h - 1 - y : x - el.x);
-
-/** The floor tiles along one side of a shelf, per zone. Side a is the left (or upper) one. */
-function sideTiles(el, side, zone) {
-  const len = Math.max(el.w, el.h), zones = zonesOf(el), part = zones.indexOf(zone), out = [];
-  for (let i = 0; i < len; i++) {
-    if (Math.min(zones.length - 1, Math.floor((i * zones.length) / len)) !== part) continue;
-    out.push(upright(el) ? [side === 'a' ? el.x - 1 : el.x + el.w, el.y + el.h - 1 - i] : [el.x + i, side === 'a' ? el.y - 1 : el.y + el.h]);
-  }
+/** The floor tiles along one side of a shelf. Side a is the left (or upper) one. */
+function sideTiles(el, side) {
+  const out = [];
+  if (upright(el)) for (let y = el.y; y < el.y + el.h; y++) out.push([side === 'a' ? el.x - 1 : el.x + el.w, y]);
+  else for (let x = el.x; x < el.x + el.w; x++) out.push([x, side === 'a' ? el.y - 1 : el.y + el.h]);
   return out;
 }
+const tilesOf = (el) => {
+  const out = [];
+  for (let y = el.y; y < el.y + el.h; y++) for (let x = el.x; x < el.x + el.w; x++) out.push([x, y]);
+  return out;
+};
 
 const cache = new WeakMap();
 /** Everything derived from a tile map, worked out once per map. */
@@ -73,33 +85,22 @@ function facts(tiles) {
   if (cache.has(tiles)) return cache.get(tiles);
   const { w, h, els } = tiles;
   const blocked = new Uint8Array(w * h);
-  for (const el of els) if (el.t === 's') for (const [x, y] of shelfTiles(el)) blocked[y * w + x] = 1;
+  for (const el of els) if (el.t === 's') for (const [x, y] of tilesOf(el)) blocked[y * w + x] = 1;
   const free = (x, y) => x >= 0 && y >= 0 && x < w && y < h && !blocked[y * w + x];
   const spots = new Map();
   const add = (name, el, cells, side) => {
-    if (!cells.length) return;   // a side against a wall or another shelf has no spots
+    if (!cells.length) return;   // a side against a wall or another shelf has no spot
     const cx = cells.reduce((s, c) => s + c[0], 0) / cells.length, cy = cells.reduce((s, c) => s + c[1], 0) / cells.length;
     // You stand in the spot itself, on the tile nearest its middle.
     const [x, y] = cells.reduce((best, c) => (Math.hypot(c[0] - cx, c[1] - cy) < Math.hypot(best[0] - cx, best[1] - cy) ? c : best));
     spots.set(name, { el, cells, side, stand: { x, y }, pin: { x: cx, y: cy } });
   };
   for (const el of els) {
-    if (el.t === 'a') {
-      const cells = [];
-      for (let y = el.y; y < el.y + el.h; y++) for (let x = el.x; x < el.x + el.w; x++) cells.push([x, y]);
-      add(`w${el.n}`, el, cells);
-    }
-    if (el.t === 's') for (const side of ['a', 'b']) for (const zone of zonesOf(el)) add(`a${el[side]}-${zone}`, el, sideTiles(el, side, zone).filter(([x, y]) => free(x, y)), side);
+    if (el.t === 'a') add(`w${el.n}`, el, tilesOf(el));
+    if (el.t === 's') for (const side of ['a', 'b']) add(`a${el[side]}-${el.z}`, el, sideTiles(el, side).filter(([x, y]) => free(x, y)), side);
   }
   const out = { blocked, free, spots, from: new Map() };
   cache.set(tiles, out);
-  return out;
-}
-
-/** The tiles of a shelf that are really shelf (not its passage), as [x, y] pairs. */
-export function shelfTiles(el) {
-  const out = [];
-  for (let y = el.y; y < el.y + el.h; y++) for (let x = el.x; x < el.x + el.w; x++) if (along(el, x, y) !== gapIndex(el)) out.push([x, y]);
   return out;
 }
 
@@ -169,8 +170,8 @@ export function addElement(tiles, t) {
   if (tiles.els.length >= MAX_ELEMENTS) return null;
   const used = new Set(tiles.els.flatMap((e) => (e.t !== t ? [] : t === 's' ? [e.a, e.b] : [e.n])));
   const next = () => { let n = 1; while (used.has(n)) n++; used.add(n); return n; };
-  const more = t === 's' ? { a: next(), b: next() } : t === 'a' ? { n: next() } : {};
-  if (Object.values(more).some((n) => n > MAX_NUMBER)) return null;
+  const more = t === 's' ? { a: next(), b: next(), z: 'm' } : t === 'a' ? { n: next() } : {};
+  if ([more.a, more.b, more.n].some((n) => n > MAX_NUMBER)) return null;
   const size = { s: { w: 1, h: 3 }, a: { w: 2, h: 2 }, i: { w: 2, h: 1 }, o: { w: 2, h: 1 } }[t];
   for (let y = 0; y < tiles.h; y++) {
     for (let x = 0; x < tiles.w; x++) {
